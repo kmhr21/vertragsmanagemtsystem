@@ -51,8 +51,7 @@ INTERVALL_TEXT = {wert: text for text, wert in INTERVALL_ANZEIGE.items()}
 <<<<<<< HEAD
 WARN_TAGE = 30                     # Kündigungsstichtag in <= 90 Tagen -> orange
 =======
-WARN_TAGE = 90                     # Kündigungsstichtag in <= 90 Tagen -> orange
->>>>>>> 852431716e8b6db2ec7a6ad7562f703fd43ef8cb
+
 AUSWAHL_HG = "#dbe7fd"
 STREIFEN_HG = "#fafbfc"
 
