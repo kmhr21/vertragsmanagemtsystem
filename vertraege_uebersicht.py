@@ -48,9 +48,9 @@ ALLE = "Alle"
 STATUS_TEXT = {wert: text for text, wert in STATUS_ANZEIGE.items()}
 INTERVALL_TEXT = {wert: text for text, wert in INTERVALL_ANZEIGE.items()}
 
-<<<<<<< HEAD
+
 WARN_TAGE = 30                     # Kündigungsstichtag in <= 90 Tagen -> orange
-=======
+
 
 AUSWAHL_HG = "#dbe7fd"
 STREIFEN_HG = "#fafbfc"
