@@ -58,6 +58,7 @@ STREIFEN_HG = "#fafbfc"
 FRIST_OPTIONEN = {                 # Anzeige -> (Art, Tage)
     ALLE: None,
     "Bereits verpasst": ("verpasst", 0),
+    "In einer Woche": ("bis", 7),
     "In den nächsten 30 Tagen": ("bis", 30),
     "In den nächsten 60 Tagen": ("bis", 60),
     "In den nächsten 90 Tagen": ("bis", 90),
