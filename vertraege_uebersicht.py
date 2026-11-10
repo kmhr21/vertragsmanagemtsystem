@@ -239,11 +239,7 @@ class VertragsUebersicht(ctk.CTk):
         kopf.pack(fill="x")
         ctk.CTkLabel(kopf, text="Vertragsübersicht", font=self.schrift_titel, text_color=TEXT,
                      anchor="w").pack(fill="x", padx=32, pady=(18, 0))
-        ctk.CTkLabel(kopf, text="Doppelklick auf einen Vertrag öffnet ihn zum Bearbeiten. "
-                                "Spaltenkopf ziehen = verschieben, Klick = sortieren, "
-                                "Rechtsklick = weitere Optionen.",
-                     font=self.schrift_normal, text_color=TEXT_LEISE,
-                     anchor="w").pack(fill="x", padx=32)
+
 
         filter_zeile = ctk.CTkFrame(kopf, fg_color="transparent")
         filter_zeile.pack(fill="x", padx=32, pady=(12, 18))
