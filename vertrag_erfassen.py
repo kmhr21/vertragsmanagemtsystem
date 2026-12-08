@@ -1,12 +1,16 @@
 """
 Vertrag erfassen – Oberfläche für Endbenutzer
 
-Ein modernes Formular, in dem ein neuer Vertrag mit allen Daten erfasst wird:
-    1. Vertragsdaten        (Nummer, Titel, Art, Laufzeit, Verantwortlicher, Status)
-    2. Vertragspartner      (bestehenden wählen oder neuen anlegen, optional Ansprechpartner)
-    3. Laufzeit & Kündigung (mit live berechnetem Kündigungsstichtag)
-    4. Kosten               (mit Hochrechnung auf ein Jahr)
-    5. Dokument             (z. B. der Vertrag als PDF)
+Ein kompaktes Formular, in dem ein neuer Vertrag mit allen Daten erfasst wird.
+Alle Abschnitte stehen ohne Scrollen auf einer Seite, in drei Spalten:
+    links    1. Vertragsdaten        (Nummer, Titel, Art, Laufzeit, Verantwortlicher, Status)
+    Mitte    2. Vertragspartner      (bestehenden wählen oder neuen anlegen, optional Ansprechpartner)
+    rechts   3. Laufzeit & Kündigung (mit live berechnetem Kündigungsstichtag)
+             4. Kosten               (mit Hochrechnung auf ein Jahr)
+             5. Dokument             (z. B. der Vertrag als PDF)
+
+Hinweise zu einem Feld stehen hinter dem Symbol ⓘ neben der Beschriftung
+(Maus darüber halten). Fehler erscheinen rot direkt unter dem Feld.
 
 Alles wird in EINER Transaktion gespeichert: Entweder landen alle Daten in
 der Datenbank oder bei einem Fehler gar keine (Atomarität).
@@ -64,6 +68,18 @@ WARNUNG = ("#b45309", "#fbbf24")
 ERFOLG = ("#15803d", "#4ade80")
 ERFOLG_HG = ("#e8f6ec", "#15291c")
 INFO_HG = ("#eef3fd", "#1b2436")
+TOOLTIP_HG = ("#1c2430", "#e8eaed")
+TOOLTIP_TEXT = ("#ffffff", "#1c2430")
+
+
+# =====================================================
+# MASSE FÜR DAS KOMPAKTE LAYOUT
+# =====================================================
+
+FELD_HOEHE = 30          # Höhe von Eingabefeldern, Auswahllisten und Umschaltern
+KNOPF_HOEHE = 36         # Höhe der Buttons in der Fußzeile
+FENSTER_BREITE = 1280    # Wunschgröße; auf kleineren Bildschirmen wird verkleinert
+FENSTER_HOEHE = 720
 
 
 # =====================================================
@@ -82,7 +98,7 @@ PARTNER_NEU = "Neuer Partner"
 
 BITTE_WAEHLEN = "Bitte wählen …"
 
-# Hinweise unter dem Feld "Laufzeit in Monaten", je nachdem ob der Vertrag
+# Hinweise zum Feld "Laufzeit in Monaten", je nachdem ob der Vertrag
 # ein Ende hat. Ein unbefristeter Vertrag hat keine feste Laufzeit.
 LAUFZEIT_HINWEIS = "Nur ganze Zahlen, z. B. 12"
 LAUFZEIT_HINWEIS_UNBEFRISTET = "Entfällt bei unbefristeten Verträgen."
@@ -131,31 +147,125 @@ def kopiere_dokument(quelle: Path, vertragsnummer: str) -> Path:
     return ziel
 
 
+def kuerze(text: str, laenge: int) -> str:
+    """Kürzt lange Texte mit … am Ende."""
+    return text if len(text) <= laenge else text[:laenge - 1] + "…"
+
+
+def passende_geometrie(fenster, breite=FENSTER_BREITE, hoehe=FENSTER_HOEHE) -> str:
+    """Fenstergröße, die auf den Bildschirm passt, mittig platziert (z. B. "1280x720+40+20").
+
+    CustomTkinter vergrößert alle Angaben bei Windows-Skalierung (z. B. 125 %)
+    automatisch. Deshalb wird hier mit der Bildschirmgröße OHNE Skalierung gerechnet.
+    """
+    try:
+        skalierung = ctk.ScalingTracker.get_window_scaling(fenster)
+    except (AttributeError, KeyError):
+        skalierung = 1.0
+    bildschirm_b = int(fenster.winfo_screenwidth() / skalierung)
+    bildschirm_h = int(fenster.winfo_screenheight() / skalierung)
+    breite = min(breite, bildschirm_b - 40)
+    hoehe = min(hoehe, bildschirm_h - 80)          # Platz für Taskleiste und Titelleiste
+    x = max(0, (bildschirm_b - breite) // 2)
+    y = max(0, (bildschirm_h - hoehe) // 3)
+    return f"{breite}x{hoehe}+{x}+{y}"
+
+
 # =====================================================
 # BAUSTEINE DER OBERFLÄCHE
 # =====================================================
 
-def kreis(eltern, text: str, farbe, schrift):
+def farbe(wert):
+    """(hell, dunkel) -> passende Farbe für den aktuellen Modus (für reine tk-Widgets)."""
+    if isinstance(wert, (tuple, list)):
+        return wert[1] if ctk.get_appearance_mode() == "Dark" else wert[0]
+    return wert
+
+
+class Tooltip:
+    """Kleines Hinweisfenster, das erscheint, wenn die Maus kurz über einem Widget steht."""
+
+    VERZOEGERUNG = 350   # Millisekunden
+
+    def __init__(self, widget, text: str = ""):
+        self.widget = widget
+        self.text = text
+        self._fenster = None
+        self._timer = None
+        widget.bind("<Enter>", self._planen, add="+")
+        widget.bind("<Leave>", self._verstecken, add="+")
+        widget.bind("<ButtonPress>", self._verstecken, add="+")
+
+    def setze(self, text: str):
+        self.text = text
+
+    def _planen(self, _event=None):
+        self._abbrechen()
+        if self.text:
+            self._timer = self.widget.after(self.VERZOEGERUNG, self._zeigen)
+
+    def _abbrechen(self):
+        if self._timer is not None:
+            try:
+                self.widget.after_cancel(self._timer)
+            except tk.TclError:
+                pass
+            self._timer = None
+
+    def _zeigen(self):
+        self._timer = None
+        if not self.text or not self.widget.winfo_exists():
+            return
+        x = self.widget.winfo_rootx() + 4
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self._fenster = tk.Toplevel(self.widget)
+        self._fenster.wm_overrideredirect(True)
+        self._fenster.wm_geometry(f"+{x}+{y}")
+        tk.Label(self._fenster, text=self.text, justify="left", wraplength=320,
+                 bg=farbe(TOOLTIP_HG), fg=farbe(TOOLTIP_TEXT), padx=8, pady=5,
+                 font=("Segoe UI", 9)).pack()
+
+    def _verstecken(self, _event=None):
+        self._abbrechen()
+        if self._fenster is not None:
+            self._fenster.destroy()
+            self._fenster = None
+
+
+def logische_breite(widget, pixel: int) -> int:
+    """Pixel auf dem Bildschirm -> Breitenangabe für CustomTkinter (rechnet die Skalierung heraus)."""
+    try:
+        return int(pixel / ctk.ScalingTracker.get_widget_scaling(widget))
+    except (AttributeError, KeyError, ZeroDivisionError):
+        return pixel
+
+
+def kreis(eltern, text: str, farbe_wert, schrift, groesse=22):
     """Runder Punkt mit Text (Schrittnummer, Häkchen)."""
-    punkt = ctk.CTkFrame(eltern, width=30, height=30, corner_radius=15, fg_color=farbe)
+    punkt = ctk.CTkFrame(eltern, width=groesse, height=groesse, corner_radius=groesse // 2,
+                         fg_color=farbe_wert)
     ctk.CTkLabel(punkt, text=text, text_color="#ffffff", font=schrift, fg_color="transparent",
-                 width=20, height=20).place(relx=0.5, rely=0.5, anchor="center")
+                 width=groesse - 6, height=groesse - 6).place(relx=0.5, rely=0.5, anchor="center")
     return punkt
 
 
 def segmente(eltern, app, werte, command=None):
     """Umschalter im modernen Stil: heller Hintergrund, gewählter Teil als weiße Fläche."""
-    return ctk.CTkSegmentedButton(eltern, values=list(werte), height=36, font=app.schrift_normal,
+    return ctk.CTkSegmentedButton(eltern, values=list(werte), height=FELD_HOEHE,
+                                  font=app.schrift_normal,
                                   fg_color=SEGMENT_HG, unselected_color=SEGMENT_HG,
                                   unselected_hover_color=SEGMENT_HOVER, selected_color=SEGMENT_AKTIV,
                                   selected_hover_color=SEGMENT_AKTIV, text_color=TEXT,
                                   command=command)
 
-class Formularfeld(ctk.CTkFrame):
-    """Beschriftung oben, Eingabe in der Mitte, Hinweis bzw. Fehlertext darunter.
 
-    Pflichtfelder bekommen ein rotes *. Bei einem Fehler wird der Rahmen rot
-    und der Fehlertext erscheint. Sobald man tippt, verschwindet der Fehler.
+class Formularfeld(ctk.CTkFrame):
+    """Beschriftung oben, Eingabe darunter, Fehlertext nur bei Bedarf.
+
+    Pflichtfelder bekommen ein rotes *. Ein Hinweis steht hinter dem Symbol ⓘ
+    (Maus darüber halten), damit er keinen Platz kostet. Bei einem Fehler wird
+    der Rahmen rot und der Fehlertext erscheint unter dem Feld. Sobald man
+    tippt, verschwindet der Fehler wieder.
     """
 
     def __init__(self, eltern, app, beschriftung: str, pflicht=False, hinweis=""):
@@ -166,25 +276,34 @@ class Formularfeld(ctk.CTkFrame):
         self.pflicht = pflicht
         self.hat_fehler = False
 
-        self.kopf = ctk.CTkFrame(self, fg_color="transparent")
+        self.kopf = ctk.CTkFrame(self, fg_color="transparent", height=18)
         self.kopf.pack(fill="x")
-        ctk.CTkLabel(self.kopf, text=beschriftung, font=app.schrift_feld,
-                     text_color=TEXT, height=22).pack(side="left")
+        self._titel = ctk.CTkLabel(self.kopf, text=beschriftung, font=app.schrift_feld,
+                                   text_color=TEXT, height=18)
+        self._titel.pack(side="left")
         self._stern = ctk.CTkLabel(self.kopf, text="", font=app.schrift_feld,
-                                   text_color=FEHLER, height=22)
-        self._stern.pack(side="left", padx=(3, 0))
+                                   text_color=FEHLER, height=18)
+        self._stern.pack(side="left", padx=(2, 0))
+        self._info = ctk.CTkLabel(self.kopf, text="ⓘ", font=app.schrift_klein,
+                                  text_color=TEXT_LEISE, height=18, width=14, cursor="question_arrow")
+        self._tooltip = Tooltip(self._info, hinweis)          # Hinweis am ⓘ ...
+        self._titel_tooltip = Tooltip(self._titel, hinweis)   # ... und an der Beschriftung
 
         self.eingabe = self._erzeuge_eingabe()
-        self.eingabe.pack(fill="x", pady=(4, 0))
+        self.eingabe.pack(fill="x", pady=(2, 0))
 
-        self._meldung = ctk.CTkLabel(self, text=hinweis, font=app.schrift_klein,
-                                     text_color=TEXT_LEISE, anchor="w", justify="left", height=20)
-        self._meldung.pack(fill="x")
+        self._meldung = ctk.CTkLabel(self, text="", font=app.schrift_klein, text_color=FEHLER,
+                                     anchor="w", justify="left", height=14, wraplength=200)
+        self.bind("<Configure>", self._breite_geaendert, add="+")
         self.setze_pflicht(pflicht)
+        self.setze_hinweis(hinweis)
         app.alle_felder.append(self)
 
     def _erzeuge_eingabe(self):
         raise NotImplementedError
+
+    def _breite_geaendert(self, event):
+        self._meldung.configure(wraplength=max(120, logische_breite(self, event.width) - 4))
 
     def setze_pflicht(self, pflicht: bool):
         self.pflicht = pflicht
@@ -192,20 +311,25 @@ class Formularfeld(ctk.CTkFrame):
 
     def setze_hinweis(self, text: str):
         self.hinweis = text
-        if not self.hat_fehler:
-            self._meldung.configure(text=text)
+        self._tooltip.setze(text)
+        self._titel_tooltip.setze(text)
+        if text:
+            self._info.pack(side="left", padx=(4, 0))
+        else:
+            self._info.pack_forget()
 
     def zeige_fehler(self, text: str):
         self.hat_fehler = True
         self.eingabe.configure(border_color=FEHLER)
-        self._meldung.configure(text=text, text_color=FEHLER)
+        self._meldung.configure(text=text)
+        self._meldung.pack(fill="x")
         self.app.fehlerfelder.append(self)
 
     def loesche_fehler(self):
         if self.hat_fehler:
             self.hat_fehler = False
             self.eingabe.configure(border_color=EINGABE_RAND)
-            self._meldung.configure(text=self.hinweis, text_color=TEXT_LEISE)
+            self._meldung.pack_forget()
 
     def _geaendert(self, _event=None):
         self.loesche_fehler()
@@ -218,8 +342,8 @@ class TextFeld(Formularfeld):
         super().__init__(eltern, app, beschriftung, **kwargs)
 
     def _erzeuge_eingabe(self):
-        eingabe = ctk.CTkEntry(self, placeholder_text=self.platzhalter, height=36,
-                               corner_radius=8, border_width=1, border_color=EINGABE_RAND,
+        eingabe = ctk.CTkEntry(self, placeholder_text=self.platzhalter, height=FELD_HOEHE,
+                               corner_radius=7, border_width=1, border_color=EINGABE_RAND,
                                fg_color=EINGABE_HG, text_color=TEXT,
                                placeholder_text_color=PLATZHALTER, font=self.app.schrift_normal)
         eingabe.bind("<KeyRelease>", self._geaendert)
@@ -242,7 +366,8 @@ class TextFeld(Formularfeld):
         if not ja:
             self.set("")
             self.loesche_fehler()
-        self.eingabe.configure(state="normal" if ja else "disabled")
+        self.eingabe.configure(state="normal" if ja else "disabled",
+                               fg_color=EINGABE_HG if ja else SEGMENT_HG)
 
 
 class GanzzahlFeld(TextFeld):
@@ -261,7 +386,7 @@ class GanzzahlFeld(TextFeld):
 
 class AuswahlFeld(Formularfeld):
     def _erzeuge_eingabe(self):
-        combo = ctk.CTkComboBox(self, values=[], state="readonly", height=36, corner_radius=8,
+        combo = ctk.CTkComboBox(self, values=[], state="readonly", height=FELD_HOEHE, corner_radius=7,
                                 border_width=1, border_color=EINGABE_RAND, fg_color=EINGABE_HG,
                                 text_color=TEXT, button_color=SEGMENT_HG,
                                 button_hover_color=SEGMENT_HOVER, dropdown_fg_color=KARTE,
@@ -287,7 +412,7 @@ class AuswahlFeld(Formularfeld):
 
 class MehrzeiligFeld(Formularfeld):
     def _erzeuge_eingabe(self):
-        textfeld = ctk.CTkTextbox(self, height=80, corner_radius=8, border_width=1,
+        textfeld = ctk.CTkTextbox(self, height=90, corner_radius=7, border_width=1,
                                   border_color=EINGABE_RAND, fg_color=EINGABE_HG, text_color=TEXT,
                                   font=self.app.schrift_normal)
         textfeld.bind("<KeyRelease>", self._geaendert)
@@ -320,7 +445,7 @@ class Raster(ctk.CTkFrame):
             self._spalte = 0
         else:
             widget.grid(row=self._zeile, column=self._spalte, sticky="new", pady=(0, 6),
-                        padx=(0, 10) if self._spalte == 0 else (10, 0))
+                        padx=(0, 6) if self._spalte == 0 else (6, 0))
             self._spalte += 1
             if self._spalte == 2:
                 self._spalte = 0
@@ -333,35 +458,35 @@ class Raster(ctk.CTkFrame):
 
 
 class Karte(ctk.CTkFrame):
-    """Ein Abschnitt des Formulars mit Nummer, Titel und Untertitel."""
+    """Ein Abschnitt des Formulars mit Nummer und Titel. Der Untertitel steht im Tooltip."""
 
     def __init__(self, eltern, app, nummer: int, titel: str, untertitel: str):
-        super().__init__(eltern, fg_color=KARTE, corner_radius=14,
+        super().__init__(eltern, fg_color=KARTE, corner_radius=12,
                          border_width=1, border_color=KARTE_RAND)
         kopf = ctk.CTkFrame(self, fg_color="transparent")
-        kopf.pack(fill="x", padx=24, pady=(20, 14))
-        kreis(kopf, str(nummer), AKZENT, app.schrift_feld).pack(side="left", anchor="n", pady=(2, 0))
-        texte = ctk.CTkFrame(kopf, fg_color="transparent")
-        texte.pack(side="left", padx=(12, 0), fill="x")
-        ctk.CTkLabel(texte, text=titel, font=app.schrift_karte, text_color=TEXT,
-                     anchor="w", height=24).pack(fill="x")
-        ctk.CTkLabel(texte, text=untertitel, font=app.schrift_klein, text_color=TEXT_LEISE,
-                     anchor="w", height=18).pack(fill="x")
+        kopf.pack(fill="x", padx=14, pady=(10, 6))
+        kreis(kopf, str(nummer), AKZENT, app.schrift_klein_fett).pack(side="left")
+        titel_label = ctk.CTkLabel(kopf, text=titel, font=app.schrift_karte, text_color=TEXT,
+                                   anchor="w", height=22)
+        titel_label.pack(side="left", padx=(8, 0))
+        Tooltip(titel_label, untertitel)
         self.raster = Raster(self)
-        self.raster.pack(fill="x", padx=24, pady=(0, 16))
+        self.raster.pack(fill="x", padx=14, pady=(0, 6))
 
 
 class Infobox(ctk.CTkFrame):
     """Hellblaue Box für berechnete Werte (Kündigungsstichtag, Jahreskosten)."""
 
     def __init__(self, eltern, app):
-        super().__init__(eltern, fg_color=INFO_HG, corner_radius=10)
-        self._text = ctk.CTkLabel(self, text="", font=app.schrift_normal, text_color=TEXT,
-                                  anchor="w", justify="left")
-        self._text.pack(fill="x", padx=14, pady=10)
+        super().__init__(eltern, fg_color=INFO_HG, corner_radius=8)
+        self._text = ctk.CTkLabel(self, text="", font=app.schrift_klein, text_color=TEXT,
+                                  anchor="w", justify="left", wraplength=300)
+        self._text.pack(fill="x", padx=10, pady=6)
+        self.bind("<Configure>", lambda e: self._text.configure(
+            wraplength=max(150, logische_breite(self, e.width) - 24)), add="+")
 
-    def setze(self, text: str, farbe=TEXT):
-        self._text.configure(text=text, text_color=farbe)
+    def setze(self, text: str, farbe_wert=TEXT):
+        self._text.configure(text=text, text_color=farbe_wert)
 
     def get(self) -> str:
         return self._text.cget("text")
@@ -402,23 +527,29 @@ class VertragFormular:
         self.dokument = None         # Path der gewählten Datei
 
         self.title(self.FENSTERTITEL)
-        self.geometry("1040x860")
-        self.minsize(820, 600)
+        self.geometry(passende_geometrie(self))
+        self.minsize(980, 600)
         self.configure(fg_color=HINTERGRUND)
         self.protocol("WM_DELETE_WINDOW", self.beenden)
         self.bind("<Control-s>", lambda _e: self.speichern())
 
-        self.schrift_titel = ctk.CTkFont(size=24, weight="bold")
-        self.schrift_karte = ctk.CTkFont(size=16, weight="bold")
-        self.schrift_feld = ctk.CTkFont(size=13, weight="bold")
+        self.schrift_titel = ctk.CTkFont(size=20, weight="bold")
+        self.schrift_karte = ctk.CTkFont(size=14, weight="bold")
+        self.schrift_feld = ctk.CTkFont(size=12, weight="bold")
         self.schrift_normal = ctk.CTkFont(size=13)
-        self.schrift_klein = ctk.CTkFont(size=12)
+        self.schrift_klein = ctk.CTkFont(size=11)
+        self.schrift_klein_fett = ctk.CTkFont(size=11, weight="bold")
 
         self._baue_kopfzeile()
         self._baue_fusszeile()       # vor dem Inhalt packen, damit sie immer sichtbar bleibt
-        self.inhalt = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        self.inhalt.pack(fill="both", expand=True, padx=16)
-        self.inhalt.columnconfigure(0, weight=1)
+
+        # Inhalt in drei Spalten, ohne Scrollen
+        self.inhalt = ctk.CTkFrame(self, fg_color="transparent")
+        self.inhalt.pack(fill="both", expand=True, padx=8, pady=(8, 8))
+        self.inhalt.columnconfigure((0, 1, 2), weight=1, uniform="karten")
+        self.inhalt.rowconfigure(1, weight=1)
+        self.spalte_rechts = ctk.CTkFrame(self.inhalt, fg_color="transparent")
+        self.spalte_rechts.grid(row=1, column=2, sticky="nsew", padx=4)
 
         self._baue_erfolgsmeldung()
         self._karte_vertragsdaten()
@@ -433,83 +564,85 @@ class VertragFormular:
     # ---------- Kopf- und Fußzeile ----------
 
     def _baue_kopfzeile(self):
-        kopf = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0, height=88)
+        kopf = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
         kopf.pack(fill="x")
-        texte = ctk.CTkFrame(kopf, fg_color="transparent")
-        texte.pack(side="left", padx=32, pady=18)
-        ctk.CTkLabel(texte, text=self.FENSTERTITEL, font=self.schrift_titel,
-                     text_color=TEXT, anchor="w").pack(fill="x")
-        hinweis = ctk.CTkFrame(texte, fg_color="transparent")
-        hinweis.pack(fill="x")
-        ctk.CTkLabel(hinweis, text="Bitte alle Angaben zum Vertrag eintragen. Pflichtfelder sind mit ",
-                     font=self.schrift_normal, text_color=TEXT_LEISE).pack(side="left")
-        ctk.CTkLabel(hinweis, text="*", font=self.schrift_feld, text_color=FEHLER).pack(side="left")
-        ctk.CTkLabel(hinweis, text=" markiert.", font=self.schrift_normal,
+        ctk.CTkLabel(kopf, text=self.FENSTERTITEL, font=self.schrift_titel,
+                     text_color=TEXT, anchor="w").pack(side="left", padx=(20, 14), pady=10)
+        ctk.CTkLabel(kopf, text="Pflichtfelder sind mit ", font=self.schrift_klein,
                      text_color=TEXT_LEISE).pack(side="left")
+        ctk.CTkLabel(kopf, text="*", font=self.schrift_feld, text_color=FEHLER).pack(side="left")
+        ctk.CTkLabel(kopf, text=" markiert, Hinweise hinter ⓘ.  Speichern: Strg+S",
+                     font=self.schrift_klein, text_color=TEXT_LEISE).pack(side="left")
 
         if self.MIT_DESIGN_SCHALTER:
-            self.dunkel = ctk.CTkSwitch(kopf, text="Dunkles Design", font=self.schrift_normal,
+            self.dunkel = ctk.CTkSwitch(kopf, text="Dunkles Design", font=self.schrift_klein,
                                         text_color=TEXT_LEISE, progress_color=AKZENT,
                                         command=self._design_wechseln)
-            self.dunkel.pack(side="right", padx=32)
+            self.dunkel.pack(side="right", padx=20)
 
     def _baue_fusszeile(self):
-        fuss = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0, height=72)
+        fuss = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
         fuss.pack(side="bottom", fill="x")
         self.status = ctk.CTkLabel(fuss, text="", font=self.schrift_normal, anchor="w")
-        self.status.pack(side="left", padx=32, fill="x", expand=True)
-        ctk.CTkButton(fuss, text=self.SPEICHERN_TEXT, command=self.speichern, height=42, width=180,
-                      corner_radius=10, font=self.schrift_feld, fg_color=AKZENT,
-                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 32), pady=15)
-        ctk.CTkButton(fuss, text="Zurücksetzen", command=self.zuruecksetzen, height=42, width=140,
-                      corner_radius=10, font=self.schrift_feld, fg_color="transparent",
+        self.status.pack(side="left", padx=20, fill="x", expand=True)
+        ctk.CTkButton(fuss, text=self.SPEICHERN_TEXT, command=self.speichern, height=KNOPF_HOEHE,
+                      width=170, corner_radius=8, font=self.schrift_feld, fg_color=AKZENT,
+                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 20), pady=10)
+        ctk.CTkButton(fuss, text="Zurücksetzen", command=self.zuruecksetzen, height=KNOPF_HOEHE,
+                      width=120, corner_radius=8, font=self.schrift_feld, fg_color="transparent",
                       border_width=1, border_color=EINGABE_RAND, text_color=TEXT,
-                      hover_color=KARTE_RAND).pack(side="right", pady=15)
+                      hover_color=KARTE_RAND).pack(side="right", pady=10)
 
     def _baue_erfolgsmeldung(self):
-        self.erfolg = ctk.CTkFrame(self.inhalt, fg_color=ERFOLG_HG, corner_radius=12,
+        self.erfolg = ctk.CTkFrame(self.inhalt, fg_color=ERFOLG_HG, corner_radius=10,
                                    border_width=1, border_color=ERFOLG)
-        self.erfolg.grid(row=0, column=0, sticky="ew", padx=8, pady=(16, 0))
-        kreis(self.erfolg, "✓", ERFOLG, self.schrift_feld).pack(side="left", padx=(16, 12), pady=14)
-        self.erfolg_text = ctk.CTkLabel(self.erfolg, text="", font=self.schrift_normal,
+        self.erfolg.grid(row=0, column=0, columnspan=3, sticky="ew", padx=4, pady=(0, 8))
+        kreis(self.erfolg, "✓", ERFOLG, self.schrift_klein_fett).pack(side="left", padx=(12, 10), pady=8)
+        self.erfolg_text = ctk.CTkLabel(self.erfolg, text="", font=self.schrift_klein,
                                         text_color=TEXT, anchor="w", justify="left")
-        self.erfolg_text.pack(side="left", fill="x", expand=True, pady=12)
-        ctk.CTkButton(self.erfolg, text="✕", width=30, height=30, fg_color="transparent",
+        self.erfolg_text.pack(side="left", fill="x", expand=True, pady=6)
+        ctk.CTkButton(self.erfolg, text="✕", width=26, height=26, fg_color="transparent",
                       text_color=TEXT_LEISE, hover_color=KARTE_RAND,
-                      command=self.erfolg.grid_remove).pack(side="right", padx=12)
+                      command=self.erfolg.grid_remove).pack(side="right", padx=8)
         self.erfolg.grid_remove()
 
-    def _neue_karte(self, nummer, titel, untertitel) -> Raster:
-        karte = Karte(self.inhalt, self, nummer, titel, untertitel)
-        karte.grid(row=nummer, column=0, sticky="ew", padx=8, pady=(16, 0))
+    def _neue_karte(self, nummer, titel, untertitel, spalte) -> Raster:
+        """spalte 0 und 1: eine Karte über die ganze Höhe; spalte 2: Karten untereinander."""
+        if spalte == 2:
+            karte = Karte(self.spalte_rechts, self, nummer, titel, untertitel)
+            karte.pack(fill="both", expand=(nummer == 5), pady=(0 if nummer == 3 else 8, 0))
+        else:
+            karte = Karte(self.inhalt, self, nummer, titel, untertitel)
+            karte.grid(row=1, column=spalte, sticky="nsew", padx=4)
         return karte.raster
 
     # ---------- Abschnitt 1: Vertragsdaten ----------
 
     def _karte_vertragsdaten(self):
-        r = self._neue_karte(1, "Vertragsdaten", "Worum geht es in dem Vertrag?")
+        r = self._neue_karte(1, "Vertragsdaten", "Worum geht es in dem Vertrag?", spalte=0)
         self.f_nummer = r.add(TextFeld(r, self, "Vertragsnummer", pflicht=True,
                                        platzhalter="z. B. V-2026-001",
                                        hinweis="Vorschlag – kann geändert werden"))
         self.f_titel = r.add(TextFeld(r, self, "Titel", pflicht=True,
-                                      platzhalter="z. B. Wartung Druckerflotte"))
+                                      platzhalter="z. B. Wartung Drucker"))
         self.f_art = r.add(TextFeld(r, self, "Vertragsart", pflicht=True,
                                     platzhalter="z. B. Wartung"))
-        self.f_laufzeit = r.add(GanzzahlFeld(r, self, "Laufzeit in Monaten", pflicht=True,
-                                             hinweis=LAUFZEIT_HINWEIS))
+        self.f_laufzeit = r.add(GanzzahlFeld(r, self, "Laufzeit (Monate)", pflicht=True,
+                                             platzhalter="z. B. 12", hinweis=LAUFZEIT_HINWEIS))
         self.f_verantwortlich = r.add(AuswahlFeld(r, self, "Verantwortlich", pflicht=True,
                                                   hinweis="Wer betreut den Vertrag?"))
         self.f_abteilung = None
         if ABTEILUNGEN_AKTIV:
             self.f_abteilung = r.add(AuswahlFeld(r, self, "Abteilung", pflicht=True))
+        else:
             r.leer()
 
         status = ctk.CTkFrame(r, fg_color="transparent")
         ctk.CTkLabel(status, text="Status", font=self.schrift_feld, text_color=TEXT,
-                     anchor="w", height=22).pack(fill="x")
+                     anchor="w", height=18).pack(fill="x")
         self.f_status = segmente(status, self, STATUS_ANZEIGE)
-        self.f_status.pack(fill="x", pady=(4, 20))
-        r.add(status)
+        self.f_status.pack(fill="x", pady=(2, 0))
+        r.add(status, breit=True)
 
         self.f_beschreibung = r.add(MehrzeiligFeld(r, self, "Beschreibung",
                                                    hinweis="Optional: Leistungsumfang, Besonderheiten …"),
@@ -518,7 +651,7 @@ class VertragFormular:
     # ---------- Abschnitt 2: Vertragspartner ----------
 
     def _karte_partner(self):
-        r = self._neue_karte(2, "Vertragspartner", "Mit wem wird der Vertrag geschlossen?")
+        r = self._neue_karte(2, "Vertragspartner", "Mit wem wird der Vertrag geschlossen?", spalte=1)
         self.f_partner_modus = segmente(r, self, [PARTNER_BESTEHEND, PARTNER_NEU],
                                         command=lambda _w: self._partner_modus_anzeigen())
         r.add(self.f_partner_modus, breit=True)
@@ -533,7 +666,7 @@ class VertragFormular:
         n = self.r_neu = r.add(Raster(r), breit=True)
         self.f_firma = n.add(TextFeld(n, self, "Firmenname", pflicht=True,
                                       platzhalter="z. B. Muster GmbH"), breit=True)
-        self.f_strasse = n.add(TextFeld(n, self, "Straße und Hausnummer"))
+        self.f_strasse = n.add(TextFeld(n, self, "Straße und Nr."))
         self.f_plz = n.add(TextFeld(n, self, "PLZ"))
         self.f_ort = n.add(TextFeld(n, self, "Ort"))
         self.f_land = n.add(TextFeld(n, self, "Land"))
@@ -543,7 +676,7 @@ class VertragFormular:
         # Ansprechpartner
         self.f_mit_ansprech = ctk.CTkSwitch(r, text="Ansprechpartner hinzufügen",
                                             font=self.schrift_feld, text_color=TEXT,
-                                            progress_color=AKZENT,
+                                            progress_color=AKZENT, height=22,
                                             command=self._ansprechpartner_anzeigen)
         r.add(self.f_mit_ansprech, breit=True)
         a = self.r_ansprech = r.add(Raster(r), breit=True)
@@ -569,20 +702,22 @@ class VertragFormular:
     # ---------- Abschnitt 3: Laufzeit & Kündigung ----------
 
     def _karte_laufzeit(self):
-        r = self._neue_karte(3, "Laufzeit & Kündigung", "Wann beginnt und endet der Vertrag?")
+        r = self._neue_karte(3, "Laufzeit & Kündigung", "Wann beginnt und endet der Vertrag?", spalte=2)
         self.f_beginn = r.add(TextFeld(r, self, "Beginn", pflicht=True, platzhalter="TT.MM.JJJJ"))
         self.f_ende = r.add(TextFeld(r, self, "Ende", pflicht=True, platzhalter="TT.MM.JJJJ"))
         self.f_unbefristet = ctk.CTkCheckBox(self.f_ende.kopf, text="unbefristet",
                                              font=self.schrift_klein, text_color=TEXT_LEISE,
-                                             checkbox_width=18, checkbox_height=18, height=22,
-                                             fg_color=AKZENT, command=self._unbefristet_geaendert)
+                                             checkbox_width=15, checkbox_height=15, height=18,
+                                             border_width=2, fg_color=AKZENT,
+                                             command=self._unbefristet_geaendert)
         self.f_unbefristet.pack(side="right")
 
         self.f_frist = r.add(TextFeld(r, self, "Kündigungsfrist (Tage)", platzhalter="z. B. 30",
                                       hinweis="Wie viele Tage vor Vertragsende muss gekündigt werden?"))
-        self.f_monate = r.add(TextFeld(r, self, "Automatische Verlängerung",
+        self.f_monate = r.add(TextFeld(r, self, "Auto-Verlängerung",
                                        platzhalter="Monate, z. B. 12"))
-        self.f_auto = ctk.CTkSwitch(self.f_monate.kopf, text="", width=46, height=22,
+        self.f_auto = ctk.CTkSwitch(self.f_monate.kopf, text="", width=36, height=18,
+                                    switch_width=30, switch_height=15,
                                     progress_color=AKZENT, command=self._auto_geaendert)
         self.f_auto.pack(side="right")
 
@@ -593,7 +728,7 @@ class VertragFormular:
         self.f_ende.aktiv(not unbefristet)
         self.f_ende.setze_pflicht(not unbefristet)
         # Ohne Enddatum gibt es auch keine feste Laufzeit: Feld sperren und leeren.
-        # Das Feld steht oben im Abschnitt "Vertragsdaten".
+        # Das Feld steht links im Abschnitt "Vertragsdaten".
         self.f_laufzeit.aktiv(not unbefristet)
         self.f_laufzeit.setze_pflicht(not unbefristet)
         self.f_laufzeit.setze_hinweis(LAUFZEIT_HINWEIS_UNBEFRISTET if unbefristet
@@ -605,13 +740,14 @@ class VertragFormular:
         self.f_monate.aktiv(auto)
         self.f_monate.setze_pflicht(auto)
         self.f_monate.setze_hinweis("Um wie viele Monate verlängert sich der Vertrag?" if auto
-                                    else "Aus: Der Vertrag endet zum Enddatum.")
+                                    else "Aus: Der Vertrag endet zum Enddatum. "
+                                         "Schalter rechts einschalten für automatische Verlängerung.")
         self.bei_aenderung()
 
     # ---------- Abschnitt 4: Kosten ----------
 
     def _karte_kosten(self):
-        r = self._neue_karte(4, "Kosten", "Was kostet der Vertrag?")
+        r = self._neue_karte(4, "Kosten", "Was kostet der Vertrag?", spalte=2)
         self.f_kosten = r.add(TextFeld(r, self, "Betrag (€)", platzhalter="z. B. 1.234,56"))
         self.f_intervall = r.add(AuswahlFeld(r, self, "Zahlungsintervall"))
         self.f_intervall.setze_werte(INTERVALL_ANZEIGE)
@@ -620,22 +756,25 @@ class VertragFormular:
     # ---------- Abschnitt 5: Dokument ----------
 
     def _karte_dokument(self):
-        r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)")
+        r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)",
+                             spalte=2)
         zeile = ctk.CTkFrame(r, fg_color="transparent")
-        ctk.CTkButton(zeile, text="Datei auswählen …", command=self._datei_waehlen, height=36,
-                      corner_radius=8, font=self.schrift_normal, fg_color="transparent",
-                      border_width=1, border_color=AKZENT, text_color=AKZENT,
-                      hover_color=INFO_HG).pack(side="left")
-        self.dokument_name = ctk.CTkLabel(zeile, text=self.dokument_leer_text,
-                                          font=self.schrift_normal, text_color=TEXT_LEISE)
-        self.dokument_name.pack(side="left", padx=14)
-        self.dokument_entfernen = ctk.CTkButton(zeile, text="Entfernen", width=90, height=30,
+        knopf = ctk.CTkButton(zeile, text="Datei auswählen …", command=self._datei_waehlen,
+                              height=FELD_HOEHE, width=130, corner_radius=7, font=self.schrift_normal,
+                              fg_color="transparent", border_width=1, border_color=AKZENT,
+                              text_color=AKZENT, hover_color=INFO_HG)
+        knopf.pack(side="left")
+        self.dokument_name = ctk.CTkLabel(zeile, text="", font=self.schrift_klein,
+                                          text_color=TEXT_LEISE, anchor="w")
+        self.dokument_name.pack(side="left", padx=10, fill="x", expand=True)
+        self._dokument_tooltip = Tooltip(self.dokument_name)
+        self.dokument_entfernen = ctk.CTkButton(zeile, text="Entfernen", width=76, height=26,
                                                 fg_color="transparent", text_color=FEHLER,
-                                                hover_color=KARTE_RAND, font=self.schrift_normal,
+                                                hover_color=KARTE_RAND, font=self.schrift_klein,
                                                 command=lambda: self._setze_dokument(None))
         r.add(zeile, breit=True)
-        ctk.CTkLabel(r, text=f"Die Datei wird beim Speichern in den Ordner „{DOKUMENT_ORDNER.name}“ kopiert.",
-                     font=self.schrift_klein, text_color=TEXT_LEISE, anchor="w").grid(
+        ctk.CTkLabel(r, text=f"Wird beim Speichern in den Ordner „{DOKUMENT_ORDNER.name}“ kopiert.",
+                     font=self.schrift_klein, text_color=TEXT_LEISE, anchor="w", height=14).grid(
             row=1, column=0, columnspan=2, sticky="ew")
 
     def _datei_waehlen(self):
@@ -648,10 +787,14 @@ class VertragFormular:
     def _setze_dokument(self, pfad):
         self.dokument = pfad
         if pfad:
-            self.dokument_name.configure(text=pfad.name, text_color=TEXT)
-            self.dokument_entfernen.pack(side="left")
+            self.dokument_name.configure(text=kuerze(pfad.name, 30), text_color=TEXT)
+            self._dokument_tooltip.setze(str(pfad))
+            self.dokument_entfernen.pack(side="right")
         else:
-            self.dokument_name.configure(text=self.dokument_leer_text, text_color=TEXT_LEISE)
+            self.dokument_name.configure(text=kuerze(self.dokument_leer_text, 30),
+                                         text_color=TEXT_LEISE)
+            self._dokument_tooltip.setze(self.dokument_leer_text
+                                         if len(self.dokument_leer_text) > 30 else "")
             self.dokument_entfernen.pack_forget()
 
     # ---------- Auswahllisten aus der Datenbank ----------
@@ -705,14 +848,14 @@ class VertragFormular:
             text += f" – bereits verstrichen (vor {-tage} Tagen)"
             if self.f_auto.get():
                 text += ". Der Vertrag verlängert sich automatisch."
-            farbe = FEHLER
+            farbe_wert = FEHLER
         elif tage == 0:
             text += " – heute!"
-            farbe = FEHLER
+            farbe_wert = FEHLER
         else:
             text += f" – noch {tage} Tage"
-            farbe = WARNUNG if tage <= 90 else ERFOLG
-        self.info_stichtag.setze(text, farbe)
+            farbe_wert = WARNUNG if tage <= 90 else ERFOLG
+        self.info_stichtag.setze(text, farbe_wert)
 
     def _zeige_jahreskosten(self):
         intervall = INTERVALL_ANZEIGE.get(self.f_intervall.get())
@@ -741,7 +884,7 @@ class VertragFormular:
             feld.zeige_fehler(f"Höchstens {max_laenge} Zeichen erlaubt (aktuell {len(wert)}).")
             return None
         if email and not EMAIL_MUSTER.match(wert):
-            feld.zeige_fehler("Bitte eine gültige E-Mail-Adresse eingeben, z. B. name@firma.de")
+            feld.zeige_fehler("Ungültige E-Mail-Adresse, z. B. name@firma.de")
             return None
         return wert
 
@@ -750,7 +893,7 @@ class VertragFormular:
         if not wert:
             if feld.pflicht:
                 if not self.auswahl.get(liste):
-                    feld.zeige_fehler("Noch keine Einträge vorhanden – bitte zuerst in der Verwaltung anlegen.")
+                    feld.zeige_fehler("Noch keine Einträge – bitte zuerst in der Verwaltung anlegen.")
                 else:
                     feld.zeige_fehler("Bitte einen Eintrag auswählen.")
             return None
@@ -760,22 +903,22 @@ class VertragFormular:
         wert = feld.get()
         if not wert:
             if feld.pflicht:
-                feld.zeige_fehler("Pflichtfeld – bitte ein Datum eingeben (TT.MM.JJJJ).")
+                feld.zeige_fehler("Pflichtfeld – TT.MM.JJJJ")
             return None
         try:
             return lese_datum(wert)
         except ValueError:
-            feld.zeige_fehler("Ungültiges Datum. Format: TT.MM.JJJJ, z. B. 31.12.2026")
+            feld.zeige_fehler("Ungültiges Datum, z. B. 31.12.2026")
             return None
 
     def _ganzzahl(self, feld, minimum=0):
         wert = feld.get()
         if not wert:
             if feld.pflicht:
-                feld.zeige_fehler("Pflichtfeld – bitte eine Zahl eingeben.")
+                feld.zeige_fehler("Pflichtfeld – bitte Zahl eingeben.")
             return None
         if not wert.isdigit() or int(wert) < minimum or int(wert) > 99999:
-            feld.zeige_fehler(f"Bitte eine ganze Zahl ab {minimum} eingeben.")
+            feld.zeige_fehler(f"Bitte ganze Zahl ab {minimum} eingeben.")
             return None
         return int(wert)
 
@@ -789,7 +932,7 @@ class VertragFormular:
             feld.zeige_fehler("Ungültiger Betrag. Beispiel: 1.234,56")
             return None
         if betrag < 0 or betrag >= Decimal("10000000000"):
-            feld.zeige_fehler("Der Betrag muss zwischen 0 und 9.999.999.999,99 liegen.")
+            feld.zeige_fehler("Erlaubt: 0 bis 9.999.999.999,99")
             return None
         return betrag
 
@@ -943,7 +1086,6 @@ class VertragFormular:
         self.erfolg.grid()
         self.status.configure(text="Gespeichert. Sie können den nächsten Vertrag erfassen.",
                               text_color=ERFOLG)
-        self._nach_oben()
 
     # ---------- Formular zurücksetzen ----------
 
@@ -982,23 +1124,9 @@ class VertragFormular:
     # ---------- Hilfen ----------
 
     def _zeige_feld(self, feld):
-        """Scrollt zum Feld und setzt den Cursor hinein."""
-        try:
-            self.update_idletasks()
-            hoehe = self.inhalt.winfo_height()
-            abstand = feld.winfo_rooty() - self.inhalt.winfo_rooty()
-            if hoehe > 0:
-                self.inhalt._parent_canvas.yview_moveto(max(0, (abstand - 60) / hoehe))
-        except (AttributeError, tk.TclError):
-            pass
-        if isinstance(feld, TextFeld):
+        """Setzt den Cursor in das Feld (alles ist sichtbar, Scrollen ist nicht nötig)."""
+        if isinstance(feld, TextFeld) and feld.eingabe.cget("state") == "normal":
             feld.eingabe.focus_set()
-
-    def _nach_oben(self):
-        try:
-            self.inhalt._parent_canvas.yview_moveto(0)
-        except AttributeError:
-            pass
 
     def _design_wechseln(self):
         ctk.set_appearance_mode("dark" if self.dunkel.get() else "light")

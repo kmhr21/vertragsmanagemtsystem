@@ -16,6 +16,9 @@ Bedienung der Liste:
     Nach Wert filtern   Rechtsklick auf eine Zelle, z. B. auf einen Vertragspartner
     Aktualisieren       F5, Button „Liste neu laden“ oder Rechtsklick → „Aktualisieren“
 
+Das Fenster ist kompakt aufgebaut: Suche, Status und Buttons stehen in einer
+Zeile, die Filterleiste hat nur zwei Zeilen, die Tabelle bekommt den Rest.
+
 Die Spalte „Ampel“ bewertet jeden Vertrag an seiner eigenen Kündigungsfrist:
 OK, Bald, Kritisch oder Verpasst. Ein Vertrag mit 6 Monaten Frist wird dadurch
 viel früher angemahnt als einer mit 14 Tagen. Einzelheiten weiter unten bei den
@@ -39,7 +42,8 @@ import customtkinter as ctk
 from vertrag_erfassen import (
     AKZENT, AKZENT_HOVER, EINGABE_HG, EINGABE_RAND, ERFOLG, FEHLER, HINTERGRUND, KARTE, KARTE_RAND,
     INTERVALL_ANZEIGE, PLATZHALTER, SEGMENT_HG, SEGMENT_HOVER, STATUS_ANZEIGE, TEXT, TEXT_LEISE,
-    WARNUNG, VertragBearbeiten, VertragUnterfenster, berechne_kuendigungsstichtag,
+    WARNUNG, FELD_HOEHE, KNOPF_HOEHE, Tooltip, VertragBearbeiten, VertragUnterfenster,
+    berechne_kuendigungsstichtag, passende_geometrie,
 )
 from vertragsverwaltung_gui import (
     DB_CONFIG, DB_TYPE, Datenbankverbindung, VertragRepository, dbapi, formatiere_betrag, lese_datum,
@@ -130,22 +134,23 @@ class Spalte:
         self.filter = filter            # Rechtsklick „Nur … anzeigen“ setzt diesen Filter
 
 
+# Die Standardbreiten passen zusammen in ein 1280 Pixel breites Fenster.
 SPALTEN = [
-    Spalte("nummer", "Nummer", 95),
-    Spalte("titel", "Titel", 160),
-    Spalte("partner", "Vertragspartner", 140, filter="partner"),
-    Spalte("art", "Vertragsart", 100, filter="art"),
-    Spalte("verantwortlich", "Verantwortlich", 115, filter="verantwortlich"),
-    Spalte("abteilung", "Abteilung", 85, filter="abteilung"),
-    Spalte("laufzeit", "Monate", 70, filter="laufzeit"),
-    Spalte("beginn", "Beginn", 80),
-    Spalte("ende", "Ende", 80),
-    Spalte("ampel", "Ampel", 85, filter="ampel"),
+    Spalte("nummer", "Nummer", 88),
+    Spalte("titel", "Titel", 165),
+    Spalte("partner", "Vertragspartner", 145, filter="partner"),
+    Spalte("art", "Vertragsart", 90, filter="art"),
+    Spalte("verantwortlich", "Verantwortlich", 110, filter="verantwortlich"),
+    Spalte("abteilung", "Abteilung", 80, filter="abteilung"),
+    Spalte("laufzeit", "Monate", 62, filter="laufzeit"),
+    Spalte("beginn", "Beginn", 84),
+    Spalte("ende", "Ende", 84),
+    Spalte("ampel", "Ampel", 72, filter="ampel"),
     Spalte("stichtag", "Kündigen bis", 95, sichtbar=False),
     Spalte("tage", "Noch Tage", 80, "e", sichtbar=False),
     Spalte("fristtage", "Frist (Tage)", 85, "e", sichtbar=False),
     Spalte("kosten", "Kosten", 165),
-    Spalte("status", "Status", 80, filter="status"),
+    Spalte("status", "Status", 78, filter="status"),
 ]
 SPALTE = {s.key: s for s in SPALTEN}
 STANDARD_SORTIERUNG = None           # wie aus der Datenbank: neueste zuerst
@@ -289,15 +294,15 @@ class VertragsUebersicht(ctk.CTk):
         self._lade_einstellungen()
 
         self.title("Vertragsübersicht")
-        self.geometry("1280x720")
-        self.minsize(820, 480)
+        self.geometry(passende_geometrie(self))
+        self.minsize(900, 480)
         self.configure(fg_color=HINTERGRUND)
         self.protocol("WM_DELETE_WINDOW", self.beenden)
 
-        self.schrift_titel = ctk.CTkFont(size=24, weight="bold")
-        self.schrift_feld = ctk.CTkFont(size=13, weight="bold")
+        self.schrift_titel = ctk.CTkFont(size=20, weight="bold")
+        self.schrift_feld = ctk.CTkFont(size=12, weight="bold")
         self.schrift_normal = ctk.CTkFont(size=13)
-        self.schrift_klein = ctk.CTkFont(size=12)
+        self.schrift_klein = ctk.CTkFont(size=11)
 
         self._baue_kopfzeile()
         self._baue_fusszeile()
@@ -309,73 +314,78 @@ class VertragsUebersicht(ctk.CTk):
     # ---------- Aufbau ----------
 
     def _baue_kopfzeile(self):
+        """Titel, Suche, Status und Buttons in EINER Zeile. Die Bedienhilfe steht im ⓘ."""
         kopf = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
         kopf.pack(fill="x")
-        ctk.CTkLabel(kopf, text="Vertragsübersicht", font=self.schrift_titel, text_color=TEXT,
-                     anchor="w").pack(fill="x", padx=32, pady=(18, 0))
-        ctk.CTkLabel(kopf, text="Doppelklick auf einen Vertrag öffnet ihn zum Bearbeiten. "
-                                "Spaltenkopf ziehen = verschieben, Klick = sortieren, "
-                                "Rechtsklick = weitere Optionen.",
-                     font=self.schrift_normal, text_color=TEXT_LEISE,
-                     anchor="w").pack(fill="x", padx=32)
+        zeile = ctk.CTkFrame(kopf, fg_color="transparent")
+        zeile.pack(fill="x", padx=20, pady=10)
 
-        filter_zeile = ctk.CTkFrame(kopf, fg_color="transparent")
-        filter_zeile.pack(fill="x", padx=32, pady=(12, 18))
-        self.suche = ctk.CTkEntry(filter_zeile, placeholder_text="Suchen: Nummer, Titel, Partner …",
-                                  height=36, width=340, corner_radius=8, border_width=1,
+        ctk.CTkLabel(zeile, text="Vertragsübersicht", font=self.schrift_titel, text_color=TEXT,
+                     anchor="w").pack(side="left")
+        hilfe = ctk.CTkLabel(zeile, text="ⓘ", font=self.schrift_normal, text_color=TEXT_LEISE,
+                             width=18, cursor="question_arrow")
+        hilfe.pack(side="left", padx=(6, 18))
+        Tooltip(hilfe, "Doppelklick auf einen Vertrag öffnet ihn zum Bearbeiten.\n"
+                       "Spaltenkopf ziehen = verschieben, Klick = sortieren.\n"
+                       "Rechtsklick = weitere Optionen (Filter, Spalten, Kopieren).\n"
+                       "F5 = Liste neu laden, Esc im Suchfeld = Suche löschen.")
+
+        self.suche = ctk.CTkEntry(zeile, placeholder_text="Suchen: Nummer, Titel, Partner …",
+                                  height=FELD_HOEHE, width=300, corner_radius=7, border_width=1,
                                   border_color=EINGABE_RAND, fg_color=EINGABE_HG, text_color=TEXT,
                                   font=self.schrift_normal)
-        self.suche.pack(side="left")
+        self.suche.pack(side="left", fill="x", expand=True)
         self.suche.bind("<KeyRelease>", lambda _e: self._suche_geaendert())
         self.suche.bind("<Escape>", lambda _e: self.suche_nach(""))
 
-        self.status_filter = ctk.CTkOptionMenu(filter_zeile, values=[ALLE_STATUS, *STATUS_ANZEIGE],
-                                               height=36, width=150, corner_radius=8,
+        self.status_filter = ctk.CTkOptionMenu(zeile, values=[ALLE_STATUS, *STATUS_ANZEIGE],
+                                               height=FELD_HOEHE, width=140, corner_radius=7,
                                                fg_color=SEGMENT_HG, button_color=SEGMENT_HG,
                                                button_hover_color=SEGMENT_HOVER, text_color=TEXT,
                                                dropdown_fg_color=KARTE, dropdown_text_color=TEXT,
                                                dropdown_hover_color=SEGMENT_HG, font=self.schrift_normal,
                                                command=lambda _w: self._status_geaendert())
-        self.status_filter.pack(side="left", padx=(10, 0))
+        self.status_filter.pack(side="left", padx=(8, 0))
 
-        ctk.CTkButton(filter_zeile, text="Liste neu laden", command=self.neu_laden, height=36, width=130,
-                      corner_radius=8, font=self.schrift_normal, fg_color="transparent",
-                      border_width=1, border_color=EINGABE_RAND, text_color=TEXT,
-                      hover_color=KARTE_RAND).pack(side="right")
-        self.filter_knopf = ctk.CTkButton(filter_zeile, text="Filter", command=self.filter_umschalten,
-                                          height=36, width=110, corner_radius=8, border_width=1,
+        self.filter_knopf = ctk.CTkButton(zeile, text="Filter", command=self.filter_umschalten,
+                                          height=FELD_HOEHE, width=100, corner_radius=7, border_width=1,
                                           font=self.schrift_normal)
-        self.filter_knopf.pack(side="right", padx=10)
+        self.filter_knopf.pack(side="left", padx=(8, 0))
         self._zeige_filter_knopf()
+        ctk.CTkButton(zeile, text="⟳ Neu laden", command=self.neu_laden, height=FELD_HOEHE, width=110,
+                      corner_radius=7, font=self.schrift_normal, fg_color="transparent",
+                      border_width=1, border_color=EINGABE_RAND, text_color=TEXT,
+                      hover_color=KARTE_RAND).pack(side="left", padx=(8, 0))
 
     def _baue_fusszeile(self):
         fuss = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
         fuss.pack(side="bottom", fill="x")
         self.status = ctk.CTkLabel(fuss, text="", font=self.schrift_normal, text_color=TEXT_LEISE,
                                    anchor="w", justify="left")
-        self.status.pack(side="left", padx=32, fill="x", expand=True)
-        ctk.CTkButton(fuss, text="Bearbeiten", command=self.bearbeiten, height=42, width=160,
-                      corner_radius=10, font=self.schrift_feld, fg_color=AKZENT,
-                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 32), pady=15)
-        ctk.CTkButton(fuss, text="Neuer Vertrag", command=self.neuer_vertrag, height=42, width=160,
-                      corner_radius=10, font=self.schrift_feld, fg_color="transparent",
+        self.status.pack(side="left", padx=20, fill="x", expand=True)
+        ctk.CTkButton(fuss, text="Bearbeiten", command=self.bearbeiten, height=KNOPF_HOEHE, width=140,
+                      corner_radius=8, font=self.schrift_feld, fg_color=AKZENT,
+                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 20), pady=8)
+        ctk.CTkButton(fuss, text="Neuer Vertrag", command=self.neuer_vertrag, height=KNOPF_HOEHE,
+                      width=140, corner_radius=8, font=self.schrift_feld, fg_color="transparent",
                       border_width=1, border_color=AKZENT, text_color=AKZENT,
-                      hover_color=KARTE_RAND).pack(side="right", pady=15)
+                      hover_color=KARTE_RAND).pack(side="right", pady=8)
         # Farblegende (von rechts nach links gepackt, daher umgekehrte Reihenfolge)
         for farbe, text in ((TEXT_LEISE, "– kein Stichtag"),
                             (ERFOLG, "OK"),
-                            (WARNUNG, "Bald: weniger als eine Frist Zeit"),
-                            (FEHLER, "Kritisch / verpasst: letztes Drittel")):
+                            (WARNUNG, "Bald: < 1 Frist"),
+                            (FEHLER, "Kritisch: letztes Drittel / verpasst")):
             ctk.CTkLabel(fuss, text=f"● {text}", text_color=farbe,
-                         font=self.schrift_klein).pack(side="right", padx=(0, 14))
+                         font=self.schrift_klein).pack(side="right", padx=(0, 12))
 
     def _baue_filterleiste(self):
-        """Wird erst über den Button „Filter“ oder per Rechtsklick eingeblendet."""
-        self.filterleiste = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=14,
+        """Wird erst über den Button „Filter“ oder per Rechtsklick eingeblendet.
+        Zwei Zeilen mit je fünf Feldern; die Buttons stehen im letzten Feld."""
+        self.filterleiste = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=12,
                                          border_width=1, border_color=KARTE_RAND)
         raster = ctk.CTkFrame(self.filterleiste, fg_color="transparent")
-        raster.pack(fill="x", padx=20, pady=(14, 6))
-        raster.columnconfigure((0, 1, 2, 3), weight=1, uniform="filter")
+        raster.pack(fill="x", padx=12, pady=(8, 2))
+        raster.columnconfigure(tuple(range(self.FILTER_SPALTEN)), weight=1, uniform="filter")
 
         self.filter_auswahl = {}          # Filter-Schlüssel -> Combobox
         for nr, (key, titel) in enumerate(AUSWAHL_FILTER):
@@ -383,32 +393,36 @@ class VertragsUebersicht(ctk.CTk):
         nr = len(AUSWAHL_FILTER)
         self.f_frist = self._filter_combo(raster, nr, "Kündigung fällig", list(FRIST_OPTIONEN))
 
-        zelle = self._filter_zelle(raster, nr + 1, "Ende zwischen")
+        zelle = self._filter_zelle(raster, nr + 1, "Ende zwischen (von – bis)")
         datum = ctk.CTkFrame(zelle, fg_color="transparent")
-        datum.pack(fill="x", pady=(4, 0))
-        self.f_ende_von = self._datum_feld(datum, "von TT.MM.JJJJ")
-        ctk.CTkLabel(datum, text="–", text_color=TEXT_LEISE, width=16).pack(side="left", padx=4)
-        self.f_ende_bis = self._datum_feld(datum, "bis TT.MM.JJJJ")
+        datum.pack(fill="x", pady=(2, 0))
+        self.f_ende_von = self._datum_feld(datum, "TT.MM.JJJJ")
+        ctk.CTkLabel(datum, text="–", text_color=TEXT_LEISE, width=12).pack(side="left", padx=2)
+        self.f_ende_bis = self._datum_feld(datum, "TT.MM.JJJJ")
 
-        unten = ctk.CTkFrame(self.filterleiste, fg_color="transparent")
-        unten.pack(fill="x", padx=20, pady=(0, 12))
-        ctk.CTkButton(unten, text="Schließen", width=90, height=32, corner_radius=8,
+        knoepfe = self._filter_zelle(raster, nr + 2, "")
+        zeile = ctk.CTkFrame(knoepfe, fg_color="transparent")
+        zeile.pack(fill="x", pady=(2, 0))
+        ctk.CTkButton(zeile, text="Schließen", width=80, height=FELD_HOEHE, corner_radius=7,
                       fg_color="transparent", text_color=TEXT_LEISE, hover_color=SEGMENT_HOVER,
                       font=self.schrift_normal, command=self.filter_umschalten).pack(side="right")
-        ctk.CTkButton(unten, text="Filter zurücksetzen", width=150, height=32, corner_radius=8,
+        ctk.CTkButton(zeile, text="Zurücksetzen", width=100, height=FELD_HOEHE, corner_radius=7,
                       fg_color="transparent", text_color=AKZENT, hover_color=SEGMENT_HOVER,
                       font=self.schrift_normal, command=self.filter_zuruecksetzen).pack(side="right")
 
+    FILTER_SPALTEN = 5
+
     def _filter_zelle(self, raster, nr, titel):
         zelle = ctk.CTkFrame(raster, fg_color="transparent")
-        zelle.grid(row=nr // 4, column=nr % 4, sticky="ew", padx=6, pady=(0, 10))
+        zelle.grid(row=nr // self.FILTER_SPALTEN, column=nr % self.FILTER_SPALTEN, sticky="ew",
+                   padx=4, pady=(0, 6))
         ctk.CTkLabel(zelle, text=titel, font=self.schrift_klein, text_color=TEXT_LEISE,
-                     anchor="w", height=18).pack(fill="x")
+                     anchor="w", height=14).pack(fill="x")
         return zelle
 
     def _filter_combo(self, raster, nr, titel, werte):
         zelle = self._filter_zelle(raster, nr, titel)
-        combo = ctk.CTkComboBox(zelle, values=werte, state="readonly", height=34, corner_radius=8,
+        combo = ctk.CTkComboBox(zelle, values=werte, state="readonly", height=FELD_HOEHE, corner_radius=7,
                                 border_width=1, border_color=EINGABE_RAND, fg_color=EINGABE_HG,
                                 text_color=TEXT, button_color=SEGMENT_HG,
                                 button_hover_color=SEGMENT_HOVER, dropdown_fg_color=KARTE,
@@ -418,14 +432,14 @@ class VertragsUebersicht(ctk.CTk):
         combo.set(ALLE)
         if hasattr(combo, "_entry") and hasattr(combo, "_open_dropdown_menu"):
             combo._entry.bind("<Button-1>", lambda _e: combo._open_dropdown_menu())
-        combo.pack(fill="x", pady=(4, 0))
+        combo.pack(fill="x", pady=(2, 0))
         return combo
 
     def _datum_feld(self, eltern, platzhalter):
-        feld = ctk.CTkEntry(eltern, height=34, corner_radius=8, border_width=1,
+        feld = ctk.CTkEntry(eltern, height=FELD_HOEHE, corner_radius=7, border_width=1,
                             border_color=EINGABE_RAND, fg_color=EINGABE_HG, text_color=TEXT,
                             placeholder_text=platzhalter, placeholder_text_color=PLATZHALTER,
-                            font=self.schrift_normal, width=110)
+                            font=self.schrift_normal, width=80)
         feld.pack(side="left", fill="x", expand=True)
         feld.bind("<KeyRelease>", lambda _e: self._filter_aus_oberflaeche())
         return feld
@@ -434,32 +448,41 @@ class VertragsUebersicht(ctk.CTk):
         stil = ttk.Style(self)
         stil.theme_use("clam")
         hell = lambda farbe: farbe[0]
+        # ttk wird von CustomTkinter nicht mitskaliert: Zeilenhöhe selbst anpassen (z. B. 125 %)
+        try:
+            skalierung = ctk.ScalingTracker.get_widget_scaling(self)
+        except (AttributeError, KeyError):
+            skalierung = 1.0
         stil.configure("Vertraege.Treeview", background=hell(KARTE), fieldbackground=hell(KARTE),
-                       foreground=hell(TEXT), rowheight=32, borderwidth=0, font=("Segoe UI", 10))
+                       foreground=hell(TEXT), rowheight=int(26 * skalierung), borderwidth=0, font=("Segoe UI", 10))
         stil.configure("Vertraege.Treeview.Heading", background=hell(SEGMENT_HG), foreground=hell(TEXT),
-                       relief="flat", padding=6, font=("Segoe UI", 10, "bold"))
+                       relief="flat", padding=(6, 4), font=("Segoe UI", 10, "bold"))
         stil.map("Vertraege.Treeview", background=[("selected", hell(AKZENT))],
                  foreground=[("selected", "#ffffff")])
         stil.map("Vertraege.Treeview.Heading", background=[("active", hell(SEGMENT_HOVER))])
 
-        self.tabellen_rahmen = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=14, border_width=1,
+        self.tabellen_rahmen = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=12, border_width=1,
                                             border_color=KARTE_RAND)
-        self.tabellen_rahmen.pack(fill="both", expand=True, padx=24, pady=16)
+        self.tabellen_rahmen.pack(fill="both", expand=True, padx=12, pady=8)
         rahmen = self.tabellen_rahmen
 
         self.tabelle = ttk.Treeview(rahmen, columns=[s.key for s in SPALTEN], show="headings",
                                     style="Vertraege.Treeview", selectmode="browse")
         for s in SPALTEN:
             self.tabelle.heading(s.key, text=s.titel, anchor=s.ausrichtung)
-            self.tabelle.column(s.key, width=self.breiten.get(s.key, s.breite), minwidth=50,
-                                anchor=s.ausrichtung, stretch=False)
+            # Nur „Titel“ wächst mit, wenn das Fenster breiter ist: keine leere Fläche rechts.
+            # minwidth = Standardbreite, damit die Spalte nie schmaler als vorgesehen wird.
+            wachsen = s.key == "titel"
+            self.tabelle.column(s.key, width=self.breiten.get(s.key, s.breite),
+                                minwidth=s.breite if wachsen else 50,
+                                anchor=s.ausrichtung, stretch=wachsen)
         self._setze_anzeige_spalten()
         scroll = ctk.CTkScrollbar(rahmen, command=self.tabelle.yview)
         scroll_quer = ctk.CTkScrollbar(rahmen, orientation="horizontal", command=self.tabelle.xview)
         self.tabelle.configure(yscrollcommand=scroll.set, xscrollcommand=scroll_quer.set)
-        scroll_quer.pack(side="bottom", fill="x", padx=(8, 6), pady=(0, 6))
-        scroll.pack(side="right", fill="y", padx=(0, 6), pady=(8, 0))
-        self.tabelle.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(8, 0))
+        scroll_quer.pack(side="bottom", fill="x", padx=(6, 4), pady=(0, 4))
+        scroll.pack(side="right", fill="y", padx=(0, 4), pady=(6, 0))
+        self.tabelle.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=(6, 0))
 
         # Jede Zeile bekommt genau eine Markierung, damit die Reihenfolge der
         # Markierungen keine Rolle spielt.
@@ -605,7 +628,7 @@ class VertragsUebersicht(ctk.CTk):
 
     def filter_oeffnen(self):
         if not self.filterleiste.winfo_manager():
-            self.filterleiste.pack(fill="x", padx=24, pady=(16, 0), before=self.tabellen_rahmen)
+            self.filterleiste.pack(fill="x", padx=12, pady=(8, 0), before=self.tabellen_rahmen)
 
     def filter_zuruecksetzen(self):
         self.filter = leere_filter()
