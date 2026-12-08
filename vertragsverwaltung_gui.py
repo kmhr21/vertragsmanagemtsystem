@@ -317,8 +317,14 @@ class LaufzeitRepository:
     def __init__(self, db: Datenbankverbindung):
         self.__db = db
 
-    def finde_oder_anlegen(self, monate: int) -> int:
-        """Liefert die ID zur Laufzeit in Monaten, die Zeile wird bei Bedarf angelegt."""
+    def finde_oder_anlegen(self, monate):
+        """Liefert die ID zur Laufzeit in Monaten, die Zeile wird bei Bedarf angelegt.
+
+        Ohne Angabe (unbefristeter Vertrag) wird nichts angelegt und None
+        zurueckgegeben. Der Fremdschluessel im Vertrag bleibt dann leer.
+        """
+        if monate is None or str(monate).strip() == "":
+            return None
         zeilen = self.__db.abfragen(
             "SELECT id_laufzeit FROM laufzeit WHERE bezeichnung = %s", (str(monate),))
         if zeilen:
@@ -389,15 +395,19 @@ class VertragRepository:
                "kuendigungsfrist_tage", "auto_verlaengerung", "verlaengerung_monate",
                "kosten", "zahlungsintervall", "status")
 
+    # LEFT JOIN auf laufzeit: Ein unbefristeter Vertrag darf keine Laufzeit haben.
+    # Mit einem normalen JOIN wuerden genau diese Vertraege aus der Liste fallen,
+    # weil eine Zeile ohne passenden Partner im JOIN verworfen wird. Die anderen
+    # Fremdschluessel sind NOT NULL, dort bleibt der normale JOIN richtig.
     SQL_MIT_NAMEN = """
         SELECT v.*, p.firmenname, a.bezeichnung AS vertragsart, l.bezeichnung AS laufzeit,
                ab.bezeichnung AS abteilung, b.vorname, b.nachname
         FROM   vertrag v
-        JOIN   vertragspartner p ON v.id_vertragspartner = p.id_vertragspartner
-        JOIN   vertragsart a     ON v.id_vertragsart = a.id_vertragsart
-        JOIN   laufzeit l        ON v.id_laufzeit = l.id_laufzeit
-        JOIN   abteilung ab      ON v.id_abteilung = ab.id_abteilung
-        JOIN   benutzer b        ON v.id_benutzer = b.id_benutzer
+        JOIN       vertragspartner p ON v.id_vertragspartner = p.id_vertragspartner
+        JOIN       vertragsart a     ON v.id_vertragsart = a.id_vertragsart
+        LEFT JOIN  laufzeit l        ON v.id_laufzeit = l.id_laufzeit
+        JOIN       abteilung ab      ON v.id_abteilung = ab.id_abteilung
+        JOIN       benutzer b        ON v.id_benutzer = b.id_benutzer
     """
 
     def __init__(self, db: Datenbankverbindung):

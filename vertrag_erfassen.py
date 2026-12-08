@@ -81,6 +81,11 @@ PARTNER_BESTEHEND = "Bestehender Partner"
 PARTNER_NEU = "Neuer Partner"
 
 BITTE_WAEHLEN = "Bitte wählen …"
+
+# Hinweise unter dem Feld "Laufzeit in Monaten", je nachdem ob der Vertrag
+# ein Ende hat. Ein unbefristeter Vertrag hat keine feste Laufzeit.
+LAUFZEIT_HINWEIS = "Nur ganze Zahlen, z. B. 12"
+LAUFZEIT_HINWEIS_UNBEFRISTET = "Entfällt bei unbefristeten Verträgen."
 EMAIL_MUSTER = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -491,7 +496,7 @@ class VertragFormular:
         self.f_art = r.add(TextFeld(r, self, "Vertragsart", pflicht=True,
                                     platzhalter="z. B. Wartung"))
         self.f_laufzeit = r.add(GanzzahlFeld(r, self, "Laufzeit in Monaten", pflicht=True,
-                                             hinweis="Nur ganze Zahlen, z. B. 12"))
+                                             hinweis=LAUFZEIT_HINWEIS))
         self.f_verantwortlich = r.add(AuswahlFeld(r, self, "Verantwortlich", pflicht=True,
                                                   hinweis="Wer betreut den Vertrag?"))
         self.f_abteilung = None
@@ -587,6 +592,12 @@ class VertragFormular:
         unbefristet = bool(self.f_unbefristet.get())
         self.f_ende.aktiv(not unbefristet)
         self.f_ende.setze_pflicht(not unbefristet)
+        # Ohne Enddatum gibt es auch keine feste Laufzeit: Feld sperren und leeren.
+        # Das Feld steht oben im Abschnitt "Vertragsdaten".
+        self.f_laufzeit.aktiv(not unbefristet)
+        self.f_laufzeit.setze_pflicht(not unbefristet)
+        self.f_laufzeit.setze_hinweis(LAUFZEIT_HINWEIS_UNBEFRISTET if unbefristet
+                                      else LAUFZEIT_HINWEIS)
         self.bei_aenderung()
 
     def _auto_geaendert(self):
@@ -888,6 +899,8 @@ class VertragFormular:
                     self.repos["ansprechpartner"].einfuegen(ansprechpartner)
                 vertrag["id_vertragsart"] = self.repos["vertragsart"].finde_oder_anlegen(
                     vertrag.pop("vertragsart"))
+                # Ohne Laufzeit liefert finde_oder_anlegen None, der Fremdschluessel
+                # im Vertrag bleibt dann leer (unbefristeter Vertrag).
                 vertrag["id_laufzeit"] = self.repos["laufzeit"].finde_oder_anlegen(
                     vertrag.pop("laufzeit_monate"))
                 id_vertrag = self._schreibe_vertrag(vertrag)
@@ -1049,7 +1062,7 @@ class VertragBearbeiten(VertragUnterfenster):
         self.f_nummer.set(d["vertragsnummer"])
         self.f_titel.set(d["titel"])
         self.f_art.set(d["vertragsart"])
-        self.f_laufzeit.set(d["laufzeit"])
+        self.f_laufzeit.set(d["laufzeit"] or "")      # bei unbefristeten Vertraegen leer
         self.f_verantwortlich.set(self._text_zu_id(self.auswahl["benutzer"], d["id_benutzer"]))
         if self.f_abteilung:
             self.f_abteilung.set(self._text_zu_id(self.auswahl["abteilung"], d["id_abteilung"]))

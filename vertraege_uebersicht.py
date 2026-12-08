@@ -16,6 +16,11 @@ Bedienung der Liste:
     Nach Wert filtern   Rechtsklick auf eine Zelle, z. B. auf einen Vertragspartner
     Aktualisieren       F5, Button „Liste neu laden“ oder Rechtsklick → „Aktualisieren“
 
+Die Spalte „Ampel“ bewertet jeden Vertrag an seiner eigenen Kündigungsfrist:
+OK, Bald, Kritisch oder Verpasst. Ein Vertrag mit 6 Monaten Frist wird dadurch
+viel früher angemahnt als einer mit 14 Tagen. Einzelheiten weiter unten bei den
+Konstanten AMPEL_*.
+
 Reihenfolge, Breite und Sichtbarkeit der Spalten sowie die Sortierung werden
 in einstellungen_vertraege_uebersicht.json (neben dieser Datei) gespeichert.
 
@@ -48,17 +53,61 @@ ALLE = "Alle"
 STATUS_TEXT = {wert: text for text, wert in STATUS_ANZEIGE.items()}
 INTERVALL_TEXT = {wert: text for text, wert in INTERVALL_ANZEIGE.items()}
 
+# ---------- Ampel für die Kündigungsfristen ----------
+# Die Warnschwellen richten sich nach der Kündigungsfrist des jeweiligen Vertrags.
+# Ein Vertrag mit 6 Monaten Frist braucht viel früher eine Entscheidung als einer
+# mit 14 Tagen. Deshalb wird nicht mit einem festen Fenster für alle gerechnet,
+# sondern mit der Frist des Vertrags selbst:
+#   OK        mehr als eine volle Kündigungsfrist Zeit bis zum Stichtag
+#   Bald      weniger als eine volle Kündigungsfrist Zeit
+#   Kritisch  nur noch das letzte Drittel der Frist
+#   Verpasst  Stichtag bereits überschritten
+#   –         kein Stichtag (unbefristet, gekündigt oder abgelaufen)
+AMPEL_GELB_FAKTOR = 1.0            # Gelb ab einer vollen Frist vor dem Stichtag
+AMPEL_ROT_FAKTOR = 1.0 / 3.0       # Rot im letzten Drittel der Frist
+AMPEL_BASIS_MIN = 14               # Mindestfenster, auch wenn keine Frist hinterlegt ist
+AMPEL_BASIS_MAX = 365              # Obergrenze, damit sehr lange Fristen nicht dauerhaft warnen
 
-WARN_TAGE = 30                     # Kündigungsstichtag in <= 90 Tagen -> orange
-
+AMPEL_TEXT = {"verpasst": "Verpasst", "rot": "Kritisch", "gelb": "Bald",
+              "gruen": "OK", "grau": "–"}
+# Stufe -> (Schriftfarbe, Hintergrund). Leerer Hintergrund = normale Zeile.
+AMPEL_FARBEN = {
+    "verpasst": ("#7a1414", "#fbdcdc"),
+    "rot":      ("#8a1c1c", "#fdeaea"),
+    "gelb":     ("#7a4a06", "#fdf3da"),
+    "gruen":    ("#1f6b3a", ""),     # nur die Schrift, damit die Liste ruhig bleibt
+    "grau":     ("", ""),
+}
 
 AUSWAHL_HG = "#dbe7fd"
 STREIFEN_HG = "#fafbfc"
 
+
+def ampel_basis(frist_tage) -> int:
+    """Fenster, ab dem gewarnt wird: die Frist des Vertrags, nach unten und oben begrenzt."""
+    try:
+        frist = int(frist_tage or 0)
+    except (TypeError, ValueError):
+        frist = 0
+    return max(AMPEL_BASIS_MIN, min(frist, AMPEL_BASIS_MAX))
+
+
+def ampel_stufe(tage, frist_tage, status) -> str:
+    """Ampelstufe eines Vertrags, gemessen an seiner eigenen Kündigungsfrist."""
+    if tage is None or status in ("Gekündigt", "Abgelaufen"):
+        return "grau"
+    if tage < 0:
+        return "verpasst"
+    basis = ampel_basis(frist_tage)
+    if tage <= basis * AMPEL_ROT_FAKTOR:
+        return "rot"
+    if tage <= basis * AMPEL_GELB_FAKTOR:
+        return "gelb"
+    return "gruen"
+
 FRIST_OPTIONEN = {                 # Anzeige -> (Art, Tage)
     ALLE: None,
     "Bereits verpasst": ("verpasst", 0),
-    "In einer Woche": ("bis", 7),
     "In den nächsten 30 Tagen": ("bis", 30),
     "In den nächsten 60 Tagen": ("bis", 60),
     "In den nächsten 90 Tagen": ("bis", 90),
@@ -91,8 +140,10 @@ SPALTEN = [
     Spalte("laufzeit", "Monate", 70, filter="laufzeit"),
     Spalte("beginn", "Beginn", 80),
     Spalte("ende", "Ende", 80),
+    Spalte("ampel", "Ampel", 85, filter="ampel"),
     Spalte("stichtag", "Kündigen bis", 95, sichtbar=False),
     Spalte("tage", "Noch Tage", 80, "e", sichtbar=False),
+    Spalte("fristtage", "Frist (Tage)", 85, "e", sichtbar=False),
     Spalte("kosten", "Kosten", 165),
     Spalte("status", "Status", 80, filter="status"),
 ]
@@ -102,7 +153,8 @@ STANDARD_SORTIERUNG = None           # wie aus der Datenbank: neueste zuerst
 # Filter aus der Filterleiste: Schlüssel -> Überschrift
 AUSWAHL_FILTER = [("art", "Vertragsart"), ("partner", "Vertragspartner"),
                   ("verantwortlich", "Verantwortlich"), ("abteilung", "Abteilung"),
-                  ("laufzeit", "Laufzeit (Monate)"), ("intervall", "Zahlungsintervall")]
+                  ("laufzeit", "Laufzeit (Monate)"), ("intervall", "Zahlungsintervall"),
+                  ("ampel", "Ampel")]
 
 
 def tabellenzeile(v: dict, heute: date) -> dict:
@@ -113,6 +165,10 @@ def tabellenzeile(v: dict, heute: date) -> dict:
     # Tage bis zum Stichtag nur bei Verträgen, bei denen man noch handeln kann
     offen = v["status"] in ("aktiv", "entwurf")
     laufzeit = v["laufzeit"]
+    frist = v["kuendigungsfrist_tage"]
+    tage = (stichtag - heute).days if stichtag is not None and offen else None
+    status_text = STATUS_TEXT.get(v["status"], v["status"])
+    stufe = ampel_stufe(tage, frist, status_text)
     return {
         "id": v["id_vertrag"],
         "nummer": v["vertragsnummer"],
@@ -125,10 +181,13 @@ def tabellenzeile(v: dict, heute: date) -> dict:
         "beginn": v["beginn_datum"],
         "ende": v["end_datum"],
         "stichtag": stichtag,
-        "tage": (stichtag - heute).days if stichtag is not None and offen else None,
+        "tage": tage,
+        "fristtage": int(frist) if frist is not None else None,
+        "ampel": AMPEL_TEXT[stufe],     # Text in der Spalte, danach wird auch gefiltert
+        "stufe": stufe,                 # Schlüssel für die Zeilenfarbe
         "kosten": v["kosten"],
         "intervall": INTERVALL_TEXT.get(v["zahlungsintervall"], v["zahlungsintervall"]),
-        "status": STATUS_TEXT.get(v["status"], v["status"]),
+        "status": status_text,
         "beschreibung": v.get("beschreibung") or "",
     }
 
@@ -150,13 +209,14 @@ def anzeige(key: str, z: dict) -> str:
 
 def leere_filter() -> dict:
     return {"suche": "", "status": None, "art": None, "partner": None, "verantwortlich": None,
-            "abteilung": None, "laufzeit": None, "intervall": None, "frist": None,
-            "ende_von": None, "ende_bis": None}
+            "abteilung": None, "laufzeit": None, "intervall": None, "ampel": None,
+            "frist": None, "ende_von": None, "ende_bis": None}
 
 
 def passt_zum_filter(z: dict, f: dict) -> bool:
     """True, wenn die Zeile alle Filter erfüllt."""
-    for key in ("status", "art", "partner", "verantwortlich", "abteilung", "laufzeit", "intervall"):
+    for key in ("status", "art", "partner", "verantwortlich", "abteilung", "laufzeit",
+                "intervall", "ampel"):
         if f[key] is not None and str(z[key]) != str(f[key]):
             return False
     if f["frist"] is not None:
@@ -191,6 +251,20 @@ def sortiere_zeilen(zeilen: list, key: str, absteigend: bool) -> list:
         return sorted(mit_wert, key=schluessel, reverse=absteigend) + ohne_wert
     except TypeError:            # gemischte Werte (z. B. Zahl und Text): als Text sortieren
         return sorted(mit_wert, key=lambda z: str(z[key]).lower(), reverse=absteigend) + ohne_wert
+
+
+def zeilen_markierung(z: dict, gestreift: bool) -> str:
+    """Genau eine Markierung pro Zeile. Die Warnstufen bekommen einen farbigen
+    Hintergrund, OK nur grüne Schrift, Zeilen ohne Stichtag bleiben leise.
+    Alles ohne eigenen Hintergrund behält die Streifen."""
+    stufe = z["stufe"]
+    if stufe in ("verpasst", "rot", "gelb"):
+        return "ampel_" + stufe
+    if stufe == "gruen":
+        return "s_ampel_gruen" if gestreift else "ampel_gruen"
+    if stufe == "grau":
+        return "s_grau" if gestreift else "grau"
+    return "s_normal" if gestreift else "normal"
 
 
 def kurz(text: str, laenge=32) -> str:
@@ -239,7 +313,11 @@ class VertragsUebersicht(ctk.CTk):
         kopf.pack(fill="x")
         ctk.CTkLabel(kopf, text="Vertragsübersicht", font=self.schrift_titel, text_color=TEXT,
                      anchor="w").pack(fill="x", padx=32, pady=(18, 0))
-
+        ctk.CTkLabel(kopf, text="Doppelklick auf einen Vertrag öffnet ihn zum Bearbeiten. "
+                                "Spaltenkopf ziehen = verschieben, Klick = sortieren, "
+                                "Rechtsklick = weitere Optionen.",
+                     font=self.schrift_normal, text_color=TEXT_LEISE,
+                     anchor="w").pack(fill="x", padx=32)
 
         filter_zeile = ctk.CTkFrame(kopf, fg_color="transparent")
         filter_zeile.pack(fill="x", padx=32, pady=(12, 18))
@@ -284,11 +362,12 @@ class VertragsUebersicht(ctk.CTk):
                       border_width=1, border_color=AKZENT, text_color=AKZENT,
                       hover_color=KARTE_RAND).pack(side="right", pady=15)
         # Farblegende (von rechts nach links gepackt, daher umgekehrte Reihenfolge)
-        for farbe, text in ((TEXT_LEISE, "Gekündigt / abgelaufen"),
-                            (WARNUNG, f"Kündigung in ≤ {WARN_TAGE} Tagen"),
-                            (FEHLER, "Kündigungsfrist verpasst")):
+        for farbe, text in ((TEXT_LEISE, "– kein Stichtag"),
+                            (ERFOLG, "OK"),
+                            (WARNUNG, "Bald: weniger als eine Frist Zeit"),
+                            (FEHLER, "Kritisch / verpasst: letztes Drittel")):
             ctk.CTkLabel(fuss, text=f"● {text}", text_color=farbe,
-                         font=self.schrift_klein).pack(side="right", padx=(0, 16))
+                         font=self.schrift_klein).pack(side="right", padx=(0, 14))
 
     def _baue_filterleiste(self):
         """Wird erst über den Button „Filter“ oder per Rechtsklick eingeblendet."""
@@ -382,10 +461,19 @@ class VertragsUebersicht(ctk.CTk):
         scroll.pack(side="right", fill="y", padx=(0, 6), pady=(8, 0))
         self.tabelle.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(8, 0))
 
-        self.tabelle.tag_configure("streifen", background=STREIFEN_HG)
-        self.tabelle.tag_configure("verpasst", foreground=FEHLER[0])
-        self.tabelle.tag_configure("bald", foreground=WARNUNG[0])
-        self.tabelle.tag_configure("beendet", foreground=TEXT_LEISE[0])
+        # Jede Zeile bekommt genau eine Markierung, damit die Reihenfolge der
+        # Markierungen keine Rolle spielt.
+        for stufe, (vg, hg) in AMPEL_FARBEN.items():
+            if vg or hg:
+                self.tabelle.tag_configure("ampel_" + stufe,
+                                           foreground=vg or TEXT[0], background=hg or KARTE[0])
+                if not hg:               # ohne eigenen Hintergrund: Streifen beibehalten
+                    self.tabelle.tag_configure("s_ampel_" + stufe,
+                                               foreground=vg, background=STREIFEN_HG)
+        self.tabelle.tag_configure("normal", foreground=TEXT[0], background=KARTE[0])
+        self.tabelle.tag_configure("s_normal", foreground=TEXT[0], background=STREIFEN_HG)
+        self.tabelle.tag_configure("grau", foreground=TEXT_LEISE[0], background=KARTE[0])
+        self.tabelle.tag_configure("s_grau", foreground=TEXT_LEISE[0], background=STREIFEN_HG)
 
         # blaue Linie, die beim Verschieben einer Spalte die Zielposition zeigt
         self.markierung = tk.Frame(self.tabelle, width=3, bd=0, highlightthickness=0, bg=AKZENT[0])
@@ -435,14 +523,7 @@ class VertragsUebersicht(ctk.CTk):
         if self.sortierung:
             zeilen = sortiere_zeilen(zeilen, *self.sortierung)
         for nr, z in enumerate(zeilen):
-            tags = ["streifen"] if nr % 2 else []
-            if z["status"] in ("Gekündigt", "Abgelaufen"):
-                tags.append("beendet")
-            elif z["tage"] is not None and z["tage"] < 0:
-                tags.append("verpasst")
-            elif z["tage"] is not None and z["tage"] <= WARN_TAGE:
-                tags.append("bald")
-            self.tabelle.insert("", "end", iid=str(z["id"]), tags=tags,
+            self.tabelle.insert("", "end", iid=str(z["id"]), tags=[zeilen_markierung(z, nr % 2 == 1)],
                                 values=[anzeige(s.key, z) for s in SPALTEN])
         if gewaehlt and self.tabelle.exists(gewaehlt[0]):
             self.tabelle.selection_set(gewaehlt[0])
@@ -798,7 +879,11 @@ class VertragsUebersicht(ctk.CTk):
         alle = [s.key for s in SPALTEN]
 
         reihenfolge = [k for k in daten.get("reihenfolge", []) if k in alle]
-        self.reihenfolge = reihenfolge + [k for k in alle if k not in reihenfolge]
+        # Neue Spalten an ihrer vorgesehenen Stelle einfügen, nicht hinten anhängen
+        for i, k in enumerate(alle):
+            if k not in reihenfolge:
+                reihenfolge.insert(min(i, len(reihenfolge)), k)
+        self.reihenfolge = reihenfolge
         ausgeblendet = daten.get("ausgeblendet")
         if not isinstance(ausgeblendet, list):
             ausgeblendet = [s.key for s in SPALTEN if not s.sichtbar]

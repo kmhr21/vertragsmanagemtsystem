@@ -1,8 +1,20 @@
+# Python-Umgebung und Zwischendateien
 .venv/
 __pycache__/
 *.pyc
+
+# Sicherungskopien der Werkzeuge (draw.io, MySQL Workbench)
 *.bkp
 *.bak
+.$*
+
+# Archive und Exporte
 *.zip
-dokumente/
+
+# Persoenliche Einstellungen: Spaltenbreiten, Sortierung, Filter.
+# Gehoeren zum einzelnen Arbeitsplatz, nicht zum Programm.
 einstellungen_*.json
+
+# Eigene Notizen, nicht fuer die Abgabe
+vertragsmanagementsystem.txt
+dokumente/
