@@ -51,29 +51,33 @@ DOKUMENT_ORDNER = Path(__file__).resolve().parent / "dokumente"
 
 
 # =====================================================
-# FARBEN (jeweils hell, dunkel)
+# FARBEN (jeweils hell, dunkel) – angelehnt an iOS 26 „Liquid Glass“
 # =====================================================
+# Tkinter kann keine echte Transparenz mit Unschärfe. Der Glas-Look entsteht
+# deshalb durch Farben: ein kühler, leicht bläulicher Hintergrund, darauf
+# helle „Milchglas“-Flächen mit hellem Rand, Apple-Systemfarben für Akzente
+# und stark abgerundete Formen (Buttons als Pillen).
 
-HINTERGRUND = ("#f3f5f9", "#15171c")
-KARTE = ("#ffffff", "#1f2229")
-KARTE_RAND = ("#e3e7ee", "#2c3039")
-TEXT = ("#1c2430", "#e8eaed")
-TEXT_LEISE = ("#6b7480", "#9aa1ab")
-EINGABE_RAND = ("#cfd5de", "#3a3f4a")
-EINGABE_HG = ("#f9fafb", "#2a2e36")
-PLATZHALTER = ("#9aa1ab", "#6b7480")
-SEGMENT_HG = ("#e8ecf2", "#2a2e36")
-SEGMENT_HOVER = ("#dde3eb", "#343944")
-SEGMENT_AKTIV = ("#ffffff", "#4a5160")
-AKZENT = ("#2563eb", "#3b82f6")
-AKZENT_HOVER = ("#1d4ed8", "#2563eb")
-FEHLER = ("#d93838", "#ff6b6b")
-WARNUNG = ("#b45309", "#fbbf24")
-ERFOLG = ("#15803d", "#4ade80")
-ERFOLG_HG = ("#e8f6ec", "#15291c")
-INFO_HG = ("#eef3fd", "#1b2436")
-TOOLTIP_HG = ("#1c2430", "#e8eaed")
-TOOLTIP_TEXT = ("#ffffff", "#1c2430")
+HINTERGRUND = ("#e4ebf5", "#0d1016")     # kühles Blau-Grau wie ein iOS-Hintergrund
+KARTE = ("#f7f9fc", "#1b1e25")           # Milchglas-Fläche
+KARTE_RAND = ("#ffffff", "#2f3440")      # heller Glasrand
+TEXT = ("#1d1d1f", "#f5f5f7")            # Apple-Textfarben
+TEXT_LEISE = ("#6e6e73", "#98989d")
+EINGABE_RAND = ("#d3dbe6", "#3a3f4b")
+EINGABE_HG = ("#edf1f7", "#262a33")      # gefüllte Felder wie in iOS
+PLATZHALTER = ("#a1a1a6", "#636366")
+SEGMENT_HG = ("#e2e8f1", "#2c2c2e")
+SEGMENT_HOVER = ("#d6dde8", "#3a3a3c")
+SEGMENT_AKTIV = ("#ffffff", "#636366")
+AKZENT = ("#007aff", "#0a84ff")          # iOS-Systemblau
+AKZENT_HOVER = ("#0062cc", "#409cff")
+FEHLER = ("#e5332a", "#ff453a")          # iOS-Rot (hell etwas dunkler, damit Text lesbar bleibt)
+WARNUNG = ("#c26100", "#ff9f0a")         # iOS-Orange (hell dunkler, sonst auf Weiß kaum lesbar)
+ERFOLG = ("#248a3d", "#30d158")          # iOS-Grün
+ERFOLG_HG = ("#e6f5ea", "#14271a")
+INFO_HG = ("#e7f0fd", "#15223a")         # zartes Blau für berechnete Werte
+TOOLTIP_HG = ("#1d1d1f", "#f5f5f7")
+TOOLTIP_TEXT = ("#ffffff", "#1d1d1f")
 
 
 # =====================================================
@@ -81,6 +85,10 @@ TOOLTIP_TEXT = ("#ffffff", "#1c2430")
 # =====================================================
 
 FELD_HOEHE = 30          # Höhe von Eingabefeldern, Auswahllisten und Umschaltern
+RADIUS_FELD = 10         # Ecken von Eingabefeldern und Umschaltern
+RADIUS_KARTE = 18        # Ecken der Glas-Karten
+RADIUS_KNOPF = 18        # Buttons als „Pille“ (halbe Knopfhöhe)
+SCHRIFTART = "Segoe UI"  # Windows-Systemschrift, wirkt ähnlich wie die iOS-Schrift
 KNOPF_HOEHE = 36         # Höhe der Buttons in der Fußzeile
 FENSTER_BREITE = 1280    # Wunschgröße der Übersicht; auf kleineren Bildschirmen wird verkleinert
 FENSTER_HOEHE = 720
@@ -230,7 +238,7 @@ class Tooltip:
         self._fenster.wm_geometry(f"+{x}+{y}")
         tk.Label(self._fenster, text=self.text, justify="left", wraplength=320,
                  bg=farbe(TOOLTIP_HG), fg=farbe(TOOLTIP_TEXT), padx=8, pady=5,
-                 font=("Segoe UI", 9)).pack()
+                 font=(SCHRIFTART, 9)).pack()
 
     def _verstecken(self, _event=None):
         self._abbrechen()
@@ -259,6 +267,7 @@ def kreis(eltern, text: str, farbe_wert, schrift, groesse=22):
 def segmente(eltern, app, werte, command=None):
     """Umschalter im modernen Stil: heller Hintergrund, gewählter Teil als weiße Fläche."""
     return ctk.CTkSegmentedButton(eltern, values=list(werte), height=FELD_HOEHE,
+                                  corner_radius=RADIUS_FELD,
                                   font=app.schrift_normal,
                                   fg_color=SEGMENT_HG, unselected_color=SEGMENT_HG,
                                   unselected_hover_color=SEGMENT_HOVER, selected_color=SEGMENT_AKTIV,
@@ -350,7 +359,7 @@ class TextFeld(Formularfeld):
 
     def _erzeuge_eingabe(self):
         eingabe = ctk.CTkEntry(self, placeholder_text=self.platzhalter, height=FELD_HOEHE, width=90,
-                               corner_radius=7, border_width=1, border_color=EINGABE_RAND,
+                               corner_radius=RADIUS_FELD, border_width=1, border_color=EINGABE_RAND,
                                fg_color=EINGABE_HG, text_color=TEXT,
                                placeholder_text_color=PLATZHALTER, font=self.app.schrift_normal)
         eingabe.bind("<KeyRelease>", self._geaendert)
@@ -394,7 +403,7 @@ class GanzzahlFeld(TextFeld):
 class AuswahlFeld(Formularfeld):
     def _erzeuge_eingabe(self):
         combo = ctk.CTkComboBox(self, values=[], state="readonly", height=FELD_HOEHE, width=110,
-                                corner_radius=7,
+                                corner_radius=RADIUS_FELD,
                                 border_width=1, border_color=EINGABE_RAND, fg_color=EINGABE_HG,
                                 text_color=TEXT, button_color=SEGMENT_HG,
                                 button_hover_color=SEGMENT_HOVER, dropdown_fg_color=KARTE,
@@ -420,7 +429,7 @@ class AuswahlFeld(Formularfeld):
 
 class MehrzeiligFeld(Formularfeld):
     def _erzeuge_eingabe(self):
-        textfeld = ctk.CTkTextbox(self, height=60, width=150, corner_radius=7, border_width=1,
+        textfeld = ctk.CTkTextbox(self, height=60, width=150, corner_radius=RADIUS_FELD, border_width=1,
                                   border_color=EINGABE_RAND, fg_color=EINGABE_HG, text_color=TEXT,
                                   font=self.app.schrift_normal)
         textfeld.bind("<KeyRelease>", self._geaendert)
@@ -469,7 +478,7 @@ class Karte(ctk.CTkFrame):
     """Ein Abschnitt des Formulars mit Nummer und Titel. Der Untertitel steht im Tooltip."""
 
     def __init__(self, eltern, app, nummer: int, titel: str, untertitel: str):
-        super().__init__(eltern, fg_color=KARTE, corner_radius=12,
+        super().__init__(eltern, fg_color=KARTE, corner_radius=RADIUS_KARTE,
                          border_width=1, border_color=KARTE_RAND)
         kopf = ctk.CTkFrame(self, fg_color="transparent")
         kopf.pack(fill="x", padx=14, pady=(10, 6))
@@ -486,7 +495,7 @@ class Infobox(ctk.CTkFrame):
     """Hellblaue Box für berechnete Werte (Kündigungsstichtag, Jahreskosten)."""
 
     def __init__(self, eltern, app):
-        super().__init__(eltern, fg_color=INFO_HG, corner_radius=8)
+        super().__init__(eltern, fg_color=INFO_HG, corner_radius=12)
         self._text = ctk.CTkLabel(self, text="", font=app.schrift_klein, text_color=TEXT,
                                   anchor="w", justify="left", wraplength=300)
         self._text.pack(fill="x", padx=10, pady=6)
@@ -539,12 +548,12 @@ class VertragFormular:
         self.protocol("WM_DELETE_WINDOW", self.beenden)
         self.bind("<Control-s>", lambda _e: self.speichern())
 
-        self.schrift_titel = ctk.CTkFont(size=20, weight="bold")
-        self.schrift_karte = ctk.CTkFont(size=14, weight="bold")
-        self.schrift_feld = ctk.CTkFont(size=12, weight="bold")
-        self.schrift_normal = ctk.CTkFont(size=13)
-        self.schrift_klein = ctk.CTkFont(size=11)
-        self.schrift_klein_fett = ctk.CTkFont(size=11, weight="bold")
+        self.schrift_titel = ctk.CTkFont(family=SCHRIFTART, size=20, weight="bold")
+        self.schrift_karte = ctk.CTkFont(family=SCHRIFTART, size=14, weight="bold")
+        self.schrift_feld = ctk.CTkFont(family=SCHRIFTART, size=12, weight="bold")
+        self.schrift_normal = ctk.CTkFont(family=SCHRIFTART, size=13)
+        self.schrift_klein = ctk.CTkFont(family=SCHRIFTART, size=11)
+        self.schrift_klein_fett = ctk.CTkFont(family=SCHRIFTART, size=11, weight="bold")
 
         self._baue_kopfzeile()
         self._baue_fusszeile()       # vor dem Inhalt packen, damit sie immer sichtbar bleibt
@@ -700,15 +709,15 @@ class VertragFormular:
         self.status = ctk.CTkLabel(fuss, text="", font=self.schrift_normal, anchor="w")
         self.status.pack(side="left", padx=20, fill="x", expand=True)
         ctk.CTkButton(fuss, text=self.SPEICHERN_TEXT, command=self.speichern, height=KNOPF_HOEHE,
-                      width=170, corner_radius=8, font=self.schrift_feld, fg_color=AKZENT,
+                      width=170, corner_radius=RADIUS_KNOPF, font=self.schrift_feld, fg_color=AKZENT,
                       hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 20), pady=10)
         ctk.CTkButton(fuss, text="Zurücksetzen", command=self.zuruecksetzen, height=KNOPF_HOEHE,
-                      width=120, corner_radius=8, font=self.schrift_feld, fg_color="transparent",
+                      width=120, corner_radius=RADIUS_KNOPF, font=self.schrift_feld, fg_color="transparent",
                       border_width=1, border_color=EINGABE_RAND, text_color=TEXT,
                       hover_color=KARTE_RAND).pack(side="right", pady=10)
 
     def _baue_erfolgsmeldung(self):
-        self.erfolg = ctk.CTkFrame(self.inhalt, fg_color=ERFOLG_HG, corner_radius=10,
+        self.erfolg = ctk.CTkFrame(self.inhalt, fg_color=ERFOLG_HG, corner_radius=14,
                                    border_width=1, border_color=ERFOLG)
         self.erfolg.grid(row=0, column=0, columnspan=3, sticky="ew", padx=4, pady=(0, 8))
         kreis(self.erfolg, "✓", ERFOLG, self.schrift_klein_fett).pack(side="left", padx=(12, 10), pady=8)
@@ -871,7 +880,7 @@ class VertragFormular:
         r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)")
         zeile = ctk.CTkFrame(r, fg_color="transparent")
         knopf = ctk.CTkButton(zeile, text="Datei auswählen …", command=self._datei_waehlen,
-                              height=FELD_HOEHE, width=130, corner_radius=7, font=self.schrift_normal,
+                              height=FELD_HOEHE, width=130, corner_radius=RADIUS_FELD, font=self.schrift_normal,
                               fg_color="transparent", border_width=1, border_color=AKZENT,
                               text_color=AKZENT, hover_color=INFO_HG)
         knopf.pack(side="left")
