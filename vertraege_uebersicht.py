@@ -24,7 +24,8 @@ OK, Bald, Kritisch oder Verpasst. Ein Vertrag mit 6 Monaten Frist wird dadurch
 viel früher angemahnt als einer mit 14 Tagen. Einzelheiten weiter unten bei den
 Konstanten AMPEL_*.
 
-Reihenfolge, Breite und Sichtbarkeit der Spalten sowie die Sortierung werden
+Reihenfolge, Breite und Sichtbarkeit der Spalten, die Sortierung und das Design (Schalter
+„Dunkel“ oben rechts) werden
 in einstellungen_vertraege_uebersicht.json (neben dieser Datei) gespeichert.
 
 Benötigt vertrag_erfassen.py und vertragsverwaltung_gui.py im selben Ordner.
@@ -43,7 +44,7 @@ from vertrag_erfassen import (
     AKZENT, AKZENT_HOVER, EINGABE_HG, EINGABE_RAND, ERFOLG, FEHLER, HINTERGRUND, KARTE, KARTE_RAND,
     INTERVALL_ANZEIGE, PLATZHALTER, SEGMENT_HG, SEGMENT_HOVER, STATUS_ANZEIGE, TEXT, TEXT_LEISE,
     WARNUNG, FELD_HOEHE, GLAS_RAND_BREITE, KNOPF_HOEHE, RADIUS_FELD, RADIUS_KARTE, RADIUS_KNOPF, SCHRIFTART, Tooltip, VertragBearbeiten, VertragUnterfenster,
-    berechne_kuendigungsstichtag, passende_geometrie,
+    berechne_kuendigungsstichtag, farbe, passende_geometrie,
 )
 from vertragsverwaltung_gui import (
     DB_CONFIG, DB_TYPE, Datenbankverbindung, VertragRepository, dbapi, formatiere_betrag, lese_datum,
@@ -75,17 +76,18 @@ AMPEL_BASIS_MAX = 365              # Obergrenze, damit sehr lange Fristen nicht 
 AMPEL_TEXT = {"verpasst": "Verpasst", "rot": "Kritisch", "gelb": "Bald",
               "gruen": "OK", "grau": "–"}
 # Stufe -> (Schriftfarbe, Hintergrund). Leerer Hintergrund = normale Zeile.
-# Farben im iOS-Stil: zarte, leicht durchscheinend wirkende Töne von Rot, Orange und Grün
+# Farben im iOS-Stil: zarte Töne von Rot, Orange und Grün.
+# Stufe -> (Schriftfarbe, Hintergrund), jeweils (hell, dunkel). None = normale Zeile.
 AMPEL_FARBEN = {
-    "verpasst": ("#9f1d17", "#ffdcd9"),
-    "rot":      ("#b0271f", "#ffebe9"),
-    "gelb":     ("#8a4a00", "#fff1d9"),
-    "gruen":    ("#1f7a35", ""),     # nur die Schrift, damit die Liste ruhig bleibt
-    "grau":     ("", ""),
+    "verpasst": (("#9f1d17", "#ff8f87"), ("#ffdcd9", "#3d1a18")),
+    "rot":      (("#b0271f", "#ffa39c"), ("#ffebe9", "#2f1715")),
+    "gelb":     (("#8a4a00", "#ffc861"), ("#fff1d9", "#33270f")),
+    "gruen":    (("#1f7a35", "#5fd27a"), None),   # nur die Schrift, damit die Liste ruhig bleibt
+    "grau":     (None, None),
 }
 
-AUSWAHL_HG = "#dbe9ff"
-STREIFEN_HG = "#eef3fa"
+AUSWAHL_HG = ("#dbe9ff", "#24364f")
+STREIFEN_HG = ("#eef3fa", "#20242d")
 
 
 def ampel_basis(frist_tage) -> int:
@@ -319,7 +321,7 @@ class VertragsUebersicht(ctk.CTk):
         # Kein weißer Balken: Titel und Suche stehen wie in iOS direkt auf dem Hintergrund
         kopf = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         kopf.pack(fill="x")
-        zeile = ctk.CTkFrame(kopf, fg_color="transparent")
+        zeile = ctk.CTkFrame(kopf, fg_color="transparent", corner_radius=0)
         zeile.pack(fill="x", padx=20, pady=(12, 4))
 
         ctk.CTkLabel(zeile, text="Vertragsübersicht", font=self.schrift_titel, text_color=TEXT,
@@ -360,6 +362,11 @@ class VertragsUebersicht(ctk.CTk):
                       corner_radius=FELD_HOEHE // 2, font=self.schrift_normal, fg_color=KARTE,
                       border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND, text_color=TEXT,
                       hover_color=SEGMENT_HG).pack(side="left", padx=(8, 0))
+        self.dunkel = ctk.CTkSwitch(zeile, text="Dunkel", font=self.schrift_klein, text_color=TEXT_LEISE,
+                                    progress_color=AKZENT, width=60, command=self._design_wechseln)
+        if self.design == "dark":
+            self.dunkel.select()
+        self.dunkel.pack(side="left", padx=(14, 0))
 
     def _baue_fusszeile(self):
         # Schwebende, abgerundete Glasleiste wie die Leisten in iOS 26
@@ -389,7 +396,7 @@ class VertragsUebersicht(ctk.CTk):
         Zwei Zeilen mit je fünf Feldern; die Buttons stehen im letzten Feld."""
         self.filterleiste = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=RADIUS_KARTE,
                                          border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND)
-        raster = ctk.CTkFrame(self.filterleiste, fg_color="transparent")
+        raster = ctk.CTkFrame(self.filterleiste, fg_color="transparent", corner_radius=0)
         raster.pack(fill="x", padx=12, pady=(8, 2))
         raster.columnconfigure(tuple(range(self.FILTER_SPALTEN)), weight=1, uniform="filter")
 
@@ -400,14 +407,14 @@ class VertragsUebersicht(ctk.CTk):
         self.f_frist = self._filter_combo(raster, nr, "Kündigung fällig", list(FRIST_OPTIONEN))
 
         zelle = self._filter_zelle(raster, nr + 1, "Ende zwischen (von – bis)")
-        datum = ctk.CTkFrame(zelle, fg_color="transparent")
+        datum = ctk.CTkFrame(zelle, fg_color="transparent", corner_radius=0)
         datum.pack(fill="x", pady=(2, 0))
         self.f_ende_von = self._datum_feld(datum, "TT.MM.JJJJ")
         ctk.CTkLabel(datum, text="–", text_color=TEXT_LEISE, width=12).pack(side="left", padx=2)
         self.f_ende_bis = self._datum_feld(datum, "TT.MM.JJJJ")
 
         knoepfe = self._filter_zelle(raster, nr + 2, "")
-        zeile = ctk.CTkFrame(knoepfe, fg_color="transparent")
+        zeile = ctk.CTkFrame(knoepfe, fg_color="transparent", corner_radius=0)
         zeile.pack(fill="x", pady=(2, 0))
         ctk.CTkButton(zeile, text="Schließen", width=80, height=FELD_HOEHE, corner_radius=RADIUS_FELD,
                       fg_color="transparent", text_color=TEXT_LEISE, hover_color=SEGMENT_HOVER,
@@ -419,7 +426,7 @@ class VertragsUebersicht(ctk.CTk):
     FILTER_SPALTEN = 5
 
     def _filter_zelle(self, raster, nr, titel):
-        zelle = ctk.CTkFrame(raster, fg_color="transparent")
+        zelle = ctk.CTkFrame(raster, fg_color="transparent", corner_radius=0)
         zelle.grid(row=nr // self.FILTER_SPALTEN, column=nr % self.FILTER_SPALTEN, sticky="ew",
                    padx=4, pady=(0, 6))
         ctk.CTkLabel(zelle, text=titel, font=self.schrift_klein, text_color=TEXT_LEISE,
@@ -453,24 +460,15 @@ class VertragsUebersicht(ctk.CTk):
     def _baue_tabelle(self):
         stil = ttk.Style(self)
         stil.theme_use("clam")
-        hell = lambda farbe: farbe[0]
         # ttk wird von CustomTkinter nicht mitskaliert: Zeilenhöhe selbst anpassen (z. B. 125 %)
         try:
             skalierung = ctk.ScalingTracker.get_widget_scaling(self)
         except (AttributeError, KeyError):
             skalierung = 1.0
-        stil.configure("Vertraege.Treeview", background=hell(KARTE), fieldbackground=hell(KARTE),
-                       foreground=hell(TEXT), rowheight=int(26 * skalierung), borderwidth=0, font=(SCHRIFTART, 10))
-        stil.configure("Vertraege.Treeview.Heading", background=hell(SEGMENT_HG), foreground=hell(TEXT),
-                       relief="flat", padding=(6, 4), font=(SCHRIFTART, 10, "bold"))
-        # Den grauen Rahmen des „clam“-Themas ausblenden, damit die Tabelle wie eine Glasfläche wirkt
-        stil.configure("Vertraege.Treeview", bordercolor=hell(KARTE), lightcolor=hell(KARTE),
-                       darkcolor=hell(KARTE))
-        stil.configure("Vertraege.Treeview.Heading", bordercolor=hell(SEGMENT_HG),
-                       lightcolor=hell(SEGMENT_HG), darkcolor=hell(SEGMENT_HG))
-        stil.map("Vertraege.Treeview", background=[("selected", hell(AKZENT))],
-                 foreground=[("selected", "#ffffff")])
-        stil.map("Vertraege.Treeview.Heading", background=[("active", hell(SEGMENT_HOVER))])
+        stil.configure("Vertraege.Treeview", rowheight=int(26 * skalierung), borderwidth=0,
+                       font=(SCHRIFTART, 10))
+        stil.configure("Vertraege.Treeview.Heading", relief="flat", padding=(6, 4),
+                       font=(SCHRIFTART, 10, "bold"))
 
         self.tabellen_rahmen = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=RADIUS_KARTE,
                                             border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND)
@@ -496,19 +494,7 @@ class VertragsUebersicht(ctk.CTk):
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=(12, 0))
         self.tabelle.pack(side="left", fill="both", expand=True, padx=(12, 0), pady=(12, 0))
 
-        # Jede Zeile bekommt genau eine Markierung, damit die Reihenfolge der
-        # Markierungen keine Rolle spielt.
-        for stufe, (vg, hg) in AMPEL_FARBEN.items():
-            if vg or hg:
-                self.tabelle.tag_configure("ampel_" + stufe,
-                                           foreground=vg or TEXT[0], background=hg or KARTE[0])
-                if not hg:               # ohne eigenen Hintergrund: Streifen beibehalten
-                    self.tabelle.tag_configure("s_ampel_" + stufe,
-                                               foreground=vg, background=STREIFEN_HG)
-        self.tabelle.tag_configure("normal", foreground=TEXT[0], background=KARTE[0])
-        self.tabelle.tag_configure("s_normal", foreground=TEXT[0], background=STREIFEN_HG)
-        self.tabelle.tag_configure("grau", foreground=TEXT_LEISE[0], background=KARTE[0])
-        self.tabelle.tag_configure("s_grau", foreground=TEXT_LEISE[0], background=STREIFEN_HG)
+        self._tabellen_farben()
 
         # blaue Linie, die beim Verschieben einer Spalte die Zielposition zeigt
         self.markierung = tk.Frame(self.tabelle, width=3, bd=0, highlightthickness=0, bg=AKZENT[0])
@@ -777,12 +763,49 @@ class VertragsUebersicht(ctk.CTk):
         self.zeige_vertraege()
         self._speichere_einstellungen()
 
+    def _tabellen_farben(self):
+        """Farben der Tabelle passend zum hellen oder dunklen Design setzen.
+        Die Tabelle ist ein ttk-Widget, das CustomTkinter nicht selbst umfärbt."""
+        stil = ttk.Style(self)
+        karte, text, leise = farbe(KARTE), farbe(TEXT), farbe(TEXT_LEISE)
+        kopf, streifen = farbe(SEGMENT_HG), farbe(STREIFEN_HG)
+        # bordercolor & Co.: den grauen Rahmen des „clam“-Themas ausblenden
+        stil.configure("Vertraege.Treeview", background=karte, fieldbackground=karte,
+                       foreground=text, bordercolor=karte, lightcolor=karte, darkcolor=karte)
+        stil.configure("Vertraege.Treeview.Heading", background=kopf, foreground=text,
+                       bordercolor=kopf, lightcolor=kopf, darkcolor=kopf)
+        stil.map("Vertraege.Treeview", background=[("selected", farbe(AKZENT))],
+                 foreground=[("selected", "#ffffff")])
+        stil.map("Vertraege.Treeview.Heading", background=[("active", farbe(SEGMENT_HOVER))])
+
+        # Jede Zeile bekommt genau eine Markierung, damit die Reihenfolge der
+        # Markierungen keine Rolle spielt.
+        for stufe, (vg, hg) in AMPEL_FARBEN.items():
+            if vg is None:
+                continue
+            self.tabelle.tag_configure("ampel_" + stufe, foreground=farbe(vg),
+                                       background=farbe(hg) if hg else karte)
+            if hg is None:               # ohne eigenen Hintergrund: Streifen beibehalten
+                self.tabelle.tag_configure("s_ampel_" + stufe, foreground=farbe(vg),
+                                           background=streifen)
+        self.tabelle.tag_configure("normal", foreground=text, background=karte)
+        self.tabelle.tag_configure("s_normal", foreground=text, background=streifen)
+        self.tabelle.tag_configure("grau", foreground=leise, background=karte)
+        self.tabelle.tag_configure("s_grau", foreground=leise, background=streifen)
+
+    def _design_wechseln(self):
+        """Schalter „Dunkel“: helles oder dunkles Design. Wird in den Einstellungen gemerkt."""
+        self.design = "dark" if self.dunkel.get() else "light"
+        ctk.set_appearance_mode(self.design)
+        self._tabellen_farben()
+        self._speichere_einstellungen()
+
     # ---------- Rechtsklick ----------
 
     def _neues_menue(self, eltern=None):
-        return tk.Menu(eltern or self, tearoff=0, bg=KARTE[0], fg=TEXT[0],
-                       activebackground=AUSWAHL_HG, activeforeground=TEXT[0],
-                       disabledforeground=TEXT_LEISE[0], selectcolor=AKZENT[0],
+        return tk.Menu(eltern or self, tearoff=0, bg=farbe(KARTE), fg=farbe(TEXT),
+                       activebackground=farbe(AUSWAHL_HG), activeforeground=farbe(TEXT),
+                       disabledforeground=farbe(TEXT_LEISE), selectcolor=farbe(AKZENT),
                        font=self.schrift_normal)
 
     def baue_kontextmenue(self, x, y) -> tk.Menu:
@@ -935,12 +958,16 @@ class VertragsUebersicht(ctk.CTk):
         else:
             self.sortierung = STANDARD_SORTIERUNG
 
+        self.design = "dark" if daten.get("design") == "dark" else "light"
+        ctk.set_appearance_mode(self.design)
+
     def _speichere_einstellungen(self):
         daten = {
             "reihenfolge": self.reihenfolge,
             "ausgeblendet": sorted(self.ausgeblendet),
             "breiten": {s.key: int(self.tabelle.column(s.key, "width")) for s in SPALTEN},
             "sortierung": list(self.sortierung) if self.sortierung else None,
+            "design": self.design,
         }
         try:
             EINSTELLUNGEN_DATEI.write_text(json.dumps(daten, indent=2, ensure_ascii=False),

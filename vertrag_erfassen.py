@@ -286,14 +286,14 @@ class Formularfeld(ctk.CTkFrame):
     """
 
     def __init__(self, eltern, app, beschriftung: str, pflicht=False, hinweis=""):
-        super().__init__(eltern, fg_color="transparent")
+        super().__init__(eltern, fg_color="transparent", corner_radius=0)
         self.app = app
         self.beschriftung = beschriftung
         self.hinweis = hinweis
         self.pflicht = pflicht
         self.hat_fehler = False
 
-        self.kopf = ctk.CTkFrame(self, fg_color="transparent", height=18)
+        self.kopf = ctk.CTkFrame(self, fg_color="transparent", height=18, corner_radius=0)
         self.kopf.pack(fill="x")
         self._titel = ctk.CTkLabel(self.kopf, text=beschriftung, font=app.schrift_feld,
                                    text_color=TEXT, height=18)
@@ -311,7 +311,6 @@ class Formularfeld(ctk.CTkFrame):
 
         self._meldung = ctk.CTkLabel(self, text="", font=app.schrift_klein, text_color=FEHLER,
                                      anchor="w", justify="left", height=14, wraplength=200)
-        self.bind("<Configure>", self._breite_geaendert, add="+")
         self.setze_pflicht(pflicht)
         self.setze_hinweis(hinweis)
         app.alle_felder.append(self)
@@ -319,8 +318,13 @@ class Formularfeld(ctk.CTkFrame):
     def _erzeuge_eingabe(self):
         raise NotImplementedError
 
-    def _breite_geaendert(self, event):
-        self._meldung.configure(wraplength=max(120, logische_breite(self, event.width) - 4))
+    def umbruch_anpassen(self):
+        """Fehlertext an die aktuelle Breite des Feldes anpassen. Wird nur aufgerufen,
+        wenn ein Fehler erscheint oder das Fenster fertig vergrößert/verkleinert wurde –
+        nicht bei jedem Pixel, das spart beim Ziehen am Fenster viel Rechenzeit."""
+        breite = self.winfo_width()
+        if breite > 1:
+            self._meldung.configure(wraplength=max(120, logische_breite(self, breite) - 4))
 
     def setze_pflicht(self, pflicht: bool):
         self.pflicht = pflicht
@@ -339,6 +343,7 @@ class Formularfeld(ctk.CTkFrame):
         self.hat_fehler = True
         self.eingabe.configure(border_color=FEHLER)
         self._meldung.configure(text=text)
+        self.umbruch_anpassen()
         self._meldung.pack(fill="x")
         self.app.fehlerfelder.append(self)
 
@@ -449,7 +454,7 @@ class Raster(ctk.CTkFrame):
     """Ordnet Felder automatisch in zwei Spalten an."""
 
     def __init__(self, eltern):
-        super().__init__(eltern, fg_color="transparent")
+        super().__init__(eltern, fg_color="transparent", corner_radius=0)
         self.columnconfigure((0, 1), weight=1, uniform="spalte")
         self._zeile = 0
         self._spalte = 0
@@ -481,7 +486,7 @@ class Karte(ctk.CTkFrame):
     def __init__(self, eltern, app, nummer: int, titel: str, untertitel: str):
         super().__init__(eltern, fg_color=KARTE, corner_radius=RADIUS_KARTE,
                          border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND)
-        kopf = ctk.CTkFrame(self, fg_color="transparent")
+        kopf = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         kopf.pack(fill="x", padx=14, pady=(10, 6))
         kreis(kopf, str(nummer), AKZENT, app.schrift_klein_fett).pack(side="left")
         titel_label = ctk.CTkLabel(kopf, text=titel, font=app.schrift_karte, text_color=TEXT,
@@ -500,8 +505,14 @@ class Infobox(ctk.CTkFrame):
         self._text = ctk.CTkLabel(self, text="", font=app.schrift_klein, text_color=TEXT,
                                   anchor="w", justify="left", wraplength=300)
         self._text.pack(fill="x", padx=10, pady=6)
-        self.bind("<Configure>", lambda e: self._text.configure(
-            wraplength=max(150, logische_breite(self, e.width) - 24)), add="+")
+        self._umbruch = None
+        self.bind("<Configure>", self._breite_geaendert, add="+")
+
+    def _breite_geaendert(self, event):
+        umbruch = max(150, logische_breite(self, event.width) - 24)
+        if umbruch != self._umbruch:          # nur bei echter Änderung neu zeichnen
+            self._umbruch = umbruch
+            self._text.configure(wraplength=umbruch)
 
     def setze(self, text: str, farbe_wert=TEXT):
         self._text.configure(text=text, text_color=farbe_wert)
@@ -545,6 +556,8 @@ class VertragFormular:
         self.dokument = None         # Path der gewählten Datei
 
         self.title(self.FENSTERTITEL)
+        self.withdraw()              # unsichtbar aufbauen, erst fertig und in richtiger Größe zeigen
+        self._im_aufbau = True       # während des Aufbaus nichts messen oder umordnen
         self.configure(fg_color=HINTERGRUND)
         self.protocol("WM_DELETE_WINDOW", self.beenden)
         self.bind("<Control-s>", lambda _e: self.speichern())
@@ -562,14 +575,14 @@ class VertragFormular:
         # Inhalt in drei Spalten, ohne Scrollen. Die Karten sind nur so hoch wie ihr
         # Inhalt (keine leeren Flächen); welche Karte in welcher Spalte steht,
         # entscheidet _karten_anordnen().
-        self.inhalt = ctk.CTkFrame(self, fg_color="transparent")
+        self.inhalt = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
         # expand + anchor center: Ist das Fenster höher als nötig (Vollbild), steht der
         # Inhalt mittig zwischen Kopf- und Fußzeile statt oben mit einer Lücke darunter.
         self.inhalt.pack(fill="x", expand=True, anchor="center", padx=8, pady=8)
         self.inhalt.columnconfigure((0, 1, 2), weight=1, uniform="karten")
         self.spalten = []
         for nr in range(3):
-            spalte = ctk.CTkFrame(self.inhalt, fg_color="transparent")
+            spalte = ctk.CTkFrame(self.inhalt, fg_color="transparent", corner_radius=0)
             spalte.grid(row=1, column=nr, sticky="new", padx=4)
             self.spalten.append(spalte)
         self.karten = {}             # Nummer -> Karte
@@ -612,13 +625,17 @@ class VertragFormular:
         return min(breite, bildschirm_b), min(hoehe, bildschirm_h), bildschirm_b, bildschirm_h
 
     def _startgroesse(self):
-        """Fenster genau so hoch wie der Inhalt öffnen, mittig auf dem Bildschirm."""
+        """Karten einmal anordnen, dann das Fenster genau so hoch wie der Inhalt
+        mittig auf dem Bildschirm zeigen."""
+        self._im_aufbau = False
+        self._karten_anordnen()
         breite, hoehe, bildschirm_b, bildschirm_h = self._benoetigte_groesse()
         start_b = min(max(breite, FORMULAR_BREITE), bildschirm_b)
         x = max(0, (bildschirm_b + 40 - start_b) // 2)
         y = max(0, (bildschirm_h + 80 - hoehe) // 3)
         self.minsize(breite, hoehe)
         self.geometry(f"{start_b}x{hoehe}+{x}+{y}")
+        self.deiconify()
 
     def _fenster_anpassen(self):
         """Nach einer Änderung (z. B. neuer Partner aufgeklappt): Mindestgröße neu setzen
@@ -657,13 +674,15 @@ class VertragFormular:
 
     def _nach_groessenaenderung(self):
         self._pruefen_geplant = None
+        for feld in self.fehlerfelder:
+            feld.umbruch_anpassen()
         self._fenster_anpassen()
 
     def _karten_anordnen(self):
         """Karte 1 links, 2 in der Mitte, 3 rechts. Kosten (4) und Dokument (5) kommen
         jeweils unter die gerade kürzere Spalte (Mitte oder rechts). So bleiben die
         Spalten ungefähr gleich hoch, auch wenn „Neuer Partner“ aufgeklappt wird."""
-        if len(self.karten) < 5:
+        if self._im_aufbau or len(self.karten) < 5:
             return
         self.update_idletasks()
         hoehen = [0, 0, 0]
@@ -760,7 +779,7 @@ class VertragFormular:
         else:
             r.leer()
 
-        status = ctk.CTkFrame(r, fg_color="transparent")
+        status = ctk.CTkFrame(r, fg_color="transparent", corner_radius=0)
         ctk.CTkLabel(status, text="Status", font=self.schrift_feld, text_color=TEXT,
                      anchor="w", height=18).pack(fill="x")
         self.f_status = segmente(status, self, STATUS_ANZEIGE)
@@ -882,7 +901,7 @@ class VertragFormular:
 
     def _karte_dokument(self):
         r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)")
-        zeile = ctk.CTkFrame(r, fg_color="transparent")
+        zeile = ctk.CTkFrame(r, fg_color="transparent", corner_radius=0)
         knopf = ctk.CTkButton(zeile, text="Datei auswählen …", command=self._datei_waehlen,
                               height=FELD_HOEHE, width=130, corner_radius=RADIUS_FELD, font=self.schrift_normal,
                               fg_color="transparent", border_width=1, border_color=AKZENT,
