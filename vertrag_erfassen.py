@@ -6,8 +6,12 @@ Alle Abschnitte stehen ohne Scrollen auf einer Seite, in drei Spalten:
     links    1. Vertragsdaten        (Nummer, Titel, Art, Laufzeit, Verantwortlicher, Status)
     Mitte    2. Vertragspartner      (bestehenden wählen oder neuen anlegen, optional Ansprechpartner)
     rechts   3. Laufzeit & Kündigung (mit live berechnetem Kündigungsstichtag)
-             4. Kosten               (mit Hochrechnung auf ein Jahr)
-             5. Dokument             (z. B. der Vertrag als PDF)
+    4. Kosten (mit Hochrechnung auf ein Jahr) und 5. Dokument (z. B. PDF) stehen
+    jeweils unter der gerade kürzeren Spalte, damit keine großen Lücken entstehen.
+
+Die Karten sind nur so hoch wie ihr Inhalt. Das Fenster öffnet sich genau so
+hoch wie nötig und wächst von selbst mit, wenn z. B. „Neuer Partner“ aufgeklappt
+wird. Kleiner als der Inhalt lässt es sich nicht ziehen, damit nichts abgeschnitten wird.
 
 Hinweise zu einem Feld stehen hinter dem Symbol ⓘ neben der Beschriftung
 (Maus darüber halten). Fehler erscheinen rot direkt unter dem Feld.
@@ -78,8 +82,11 @@ TOOLTIP_TEXT = ("#ffffff", "#1c2430")
 
 FELD_HOEHE = 30          # Höhe von Eingabefeldern, Auswahllisten und Umschaltern
 KNOPF_HOEHE = 36         # Höhe der Buttons in der Fußzeile
-FENSTER_BREITE = 1280    # Wunschgröße; auf kleineren Bildschirmen wird verkleinert
+FENSTER_BREITE = 1280    # Wunschgröße der Übersicht; auf kleineren Bildschirmen wird verkleinert
 FENSTER_HOEHE = 720
+FORMULAR_BREITE = 1180   # Startbreite des Formulars (die Höhe richtet sich nach dem Inhalt)
+FORMULAR_MIN_BREITE = 1000  # schmaler geht das Formular nicht, ohne Beschriftungen abzuschneiden
+INHALT_MAX_BREITE = 1500 # breiter werden die Karten nicht, auch nicht im Vollbild
 
 
 # =====================================================
@@ -342,7 +349,7 @@ class TextFeld(Formularfeld):
         super().__init__(eltern, app, beschriftung, **kwargs)
 
     def _erzeuge_eingabe(self):
-        eingabe = ctk.CTkEntry(self, placeholder_text=self.platzhalter, height=FELD_HOEHE,
+        eingabe = ctk.CTkEntry(self, placeholder_text=self.platzhalter, height=FELD_HOEHE, width=90,
                                corner_radius=7, border_width=1, border_color=EINGABE_RAND,
                                fg_color=EINGABE_HG, text_color=TEXT,
                                placeholder_text_color=PLATZHALTER, font=self.app.schrift_normal)
@@ -386,7 +393,8 @@ class GanzzahlFeld(TextFeld):
 
 class AuswahlFeld(Formularfeld):
     def _erzeuge_eingabe(self):
-        combo = ctk.CTkComboBox(self, values=[], state="readonly", height=FELD_HOEHE, corner_radius=7,
+        combo = ctk.CTkComboBox(self, values=[], state="readonly", height=FELD_HOEHE, width=110,
+                                corner_radius=7,
                                 border_width=1, border_color=EINGABE_RAND, fg_color=EINGABE_HG,
                                 text_color=TEXT, button_color=SEGMENT_HG,
                                 button_hover_color=SEGMENT_HOVER, dropdown_fg_color=KARTE,
@@ -412,7 +420,7 @@ class AuswahlFeld(Formularfeld):
 
 class MehrzeiligFeld(Formularfeld):
     def _erzeuge_eingabe(self):
-        textfeld = ctk.CTkTextbox(self, height=90, corner_radius=7, border_width=1,
+        textfeld = ctk.CTkTextbox(self, height=60, width=150, corner_radius=7, border_width=1,
                                   border_color=EINGABE_RAND, fg_color=EINGABE_HG, text_color=TEXT,
                                   font=self.app.schrift_normal)
         textfeld.bind("<KeyRelease>", self._geaendert)
@@ -527,8 +535,6 @@ class VertragFormular:
         self.dokument = None         # Path der gewählten Datei
 
         self.title(self.FENSTERTITEL)
-        self.geometry(passende_geometrie(self))
-        self.minsize(980, 600)
         self.configure(fg_color=HINTERGRUND)
         self.protocol("WM_DELETE_WINDOW", self.beenden)
         self.bind("<Control-s>", lambda _e: self.speichern())
@@ -543,13 +549,24 @@ class VertragFormular:
         self._baue_kopfzeile()
         self._baue_fusszeile()       # vor dem Inhalt packen, damit sie immer sichtbar bleibt
 
-        # Inhalt in drei Spalten, ohne Scrollen
+        # Inhalt in drei Spalten, ohne Scrollen. Die Karten sind nur so hoch wie ihr
+        # Inhalt (keine leeren Flächen); welche Karte in welcher Spalte steht,
+        # entscheidet _karten_anordnen().
         self.inhalt = ctk.CTkFrame(self, fg_color="transparent")
-        self.inhalt.pack(fill="both", expand=True, padx=8, pady=(8, 8))
+        # expand + anchor center: Ist das Fenster höher als nötig (Vollbild), steht der
+        # Inhalt mittig zwischen Kopf- und Fußzeile statt oben mit einer Lücke darunter.
+        self.inhalt.pack(fill="x", expand=True, anchor="center", padx=8, pady=8)
         self.inhalt.columnconfigure((0, 1, 2), weight=1, uniform="karten")
-        self.inhalt.rowconfigure(1, weight=1)
-        self.spalte_rechts = ctk.CTkFrame(self.inhalt, fg_color="transparent")
-        self.spalte_rechts.grid(row=1, column=2, sticky="nsew", padx=4)
+        self.spalten = []
+        for nr in range(3):
+            spalte = ctk.CTkFrame(self.inhalt, fg_color="transparent")
+            spalte.grid(row=1, column=nr, sticky="new", padx=4)
+            self.spalten.append(spalte)
+        self.karten = {}             # Nummer -> Karte
+        self._anordnung = None       # zuletzt gewählte Spalten der Karten
+        self._rand = 8
+        self._pruefen_geplant = None
+        self.bind("<Configure>", self._groesse_geaendert, add="+")
 
         self._baue_erfolgsmeldung()
         self._karte_vertragsdaten()
@@ -560,6 +577,105 @@ class VertragFormular:
 
         self.lade_auswahllisten()
         self.formular_leeren()
+        self._startgroesse()
+
+    # ---------- Fenstergröße passend zum Inhalt ----------
+
+    def _skalierung(self) -> float:
+        try:
+            return ctk.ScalingTracker.get_window_scaling(self)
+        except (AttributeError, KeyError):
+            return 1.0
+
+    def _benoetigte_groesse(self):
+        """(Breite, Höhe), die der Inhalt mindestens braucht – in CustomTkinter-Einheiten.
+
+        Die Höhe kommt aus dem Inhalt. Die Breite ist fest, weil sich lange Texte
+        (Infoboxen, Fehlermeldungen) an jede Breite anpassen und sonst das Fenster
+        nie schmaler werden könnte."""
+        self.update_idletasks()
+        s = self._skalierung()
+        bildschirm_b = int(self.winfo_screenwidth() / s) - 40
+        bildschirm_h = int(self.winfo_screenheight() / s) - 80   # Taskleiste, Titelleiste
+        breite = FORMULAR_MIN_BREITE
+        hoehe = int(self.winfo_reqheight() / s) + 1
+        return min(breite, bildschirm_b), min(hoehe, bildschirm_h), bildschirm_b, bildschirm_h
+
+    def _startgroesse(self):
+        """Fenster genau so hoch wie der Inhalt öffnen, mittig auf dem Bildschirm."""
+        breite, hoehe, bildschirm_b, bildschirm_h = self._benoetigte_groesse()
+        start_b = min(max(breite, FORMULAR_BREITE), bildschirm_b)
+        x = max(0, (bildschirm_b + 40 - start_b) // 2)
+        y = max(0, (bildschirm_h + 80 - hoehe) // 3)
+        self.minsize(breite, hoehe)
+        self.geometry(f"{start_b}x{hoehe}+{x}+{y}")
+
+    def _fenster_anpassen(self):
+        """Nach einer Änderung (z. B. neuer Partner aufgeklappt): Mindestgröße neu setzen
+        und das Fenster vergrößern, falls der Inhalt sonst abgeschnitten wäre.
+        Kleiner gemacht wird das Fenster nicht von selbst, damit es nicht springt."""
+        if not self.winfo_ismapped():
+            return
+        breite, hoehe, _, _ = self._benoetigte_groesse()
+        self.minsize(breite, hoehe)
+        if self.state() == "zoomed":                 # maximiert: nichts verändern
+            return
+        s = self._skalierung()
+        jetzt_b = int(self.winfo_width() / s)
+        jetzt_h = int(self.winfo_height() / s)
+        if jetzt_h < hoehe or jetzt_b < breite:
+            self.geometry(f"{max(jetzt_b, breite)}x{max(jetzt_h, hoehe)}")
+
+    def _groesse_geaendert(self, event):
+        """Das Fenster wurde vergrößert oder verkleinert."""
+        if event.widget is not self:
+            return
+        # Im Vollbild werden die Karten nicht beliebig breit, sondern bleiben mittig.
+        breite = int(event.width / self._skalierung())
+        rand = max(8, (breite - INHALT_MAX_BREITE) // 2)
+        if rand != self._rand:
+            self._rand = rand
+            self.inhalt.pack(padx=rand)
+        # Schmaler = Texte brechen öfter um = Inhalt wird höher. Kurz danach prüfen,
+        # ob noch alles hineinpasst (nicht bei jedem Pixel, sondern einmal am Ende).
+        if self._pruefen_geplant is not None:
+            try:
+                self.after_cancel(self._pruefen_geplant)
+            except tk.TclError:
+                pass
+        self._pruefen_geplant = self.after(150, self._nach_groessenaenderung)
+
+    def _nach_groessenaenderung(self):
+        self._pruefen_geplant = None
+        self._fenster_anpassen()
+
+    def _karten_anordnen(self):
+        """Karte 1 links, 2 in der Mitte, 3 rechts. Kosten (4) und Dokument (5) kommen
+        jeweils unter die gerade kürzere Spalte (Mitte oder rechts). So bleiben die
+        Spalten ungefähr gleich hoch, auch wenn „Neuer Partner“ aufgeklappt wird."""
+        if len(self.karten) < 5:
+            return
+        self.update_idletasks()
+        hoehen = [0, 0, 0]
+        anordnung = {}
+        for nr in (1, 2, 3, 4, 5):
+            if nr <= 3:
+                spalte = nr - 1
+            else:
+                spalte = 1 if hoehen[1] <= hoehen[2] else 2
+            anordnung[nr] = spalte
+            hoehen[spalte] += self.karten[nr].winfo_reqheight() + 8
+        if anordnung != self._anordnung:
+            self._anordnung = anordnung
+            for karte in self.karten.values():
+                karte.pack_forget()
+            belegt = [False, False, False]
+            for nr in (1, 2, 3, 4, 5):
+                spalte = anordnung[nr]
+                self.karten[nr].pack(in_=self.spalten[spalte], fill="x",
+                                     pady=(8 if belegt[spalte] else 0, 0))
+                belegt[spalte] = True
+        self._fenster_anpassen()
 
     # ---------- Kopf- und Fußzeile ----------
 
@@ -568,10 +684,8 @@ class VertragFormular:
         kopf.pack(fill="x")
         ctk.CTkLabel(kopf, text=self.FENSTERTITEL, font=self.schrift_titel,
                      text_color=TEXT, anchor="w").pack(side="left", padx=(20, 14), pady=10)
-        ctk.CTkLabel(kopf, text="Pflichtfelder sind mit ", font=self.schrift_klein,
-                     text_color=TEXT_LEISE).pack(side="left")
         ctk.CTkLabel(kopf, text="*", font=self.schrift_feld, text_color=FEHLER).pack(side="left")
-        ctk.CTkLabel(kopf, text=" markiert, Hinweise hinter ⓘ.  Speichern: Strg+S",
+        ctk.CTkLabel(kopf, text=" Pflichtfeld   ⓘ Hinweis   Strg+S Speichern",
                      font=self.schrift_klein, text_color=TEXT_LEISE).pack(side="left")
 
         if self.MIT_DESIGN_SCHALTER:
@@ -606,20 +720,16 @@ class VertragFormular:
                       command=self.erfolg.grid_remove).pack(side="right", padx=8)
         self.erfolg.grid_remove()
 
-    def _neue_karte(self, nummer, titel, untertitel, spalte) -> Raster:
-        """spalte 0 und 1: eine Karte über die ganze Höhe; spalte 2: Karten untereinander."""
-        if spalte == 2:
-            karte = Karte(self.spalte_rechts, self, nummer, titel, untertitel)
-            karte.pack(fill="both", expand=(nummer == 5), pady=(0 if nummer == 3 else 8, 0))
-        else:
-            karte = Karte(self.inhalt, self, nummer, titel, untertitel)
-            karte.grid(row=1, column=spalte, sticky="nsew", padx=4)
+    def _neue_karte(self, nummer, titel, untertitel) -> Raster:
+        """Erzeugt eine Karte. Platziert wird sie später von _karten_anordnen()."""
+        karte = Karte(self.inhalt, self, nummer, titel, untertitel)
+        self.karten[nummer] = karte
         return karte.raster
 
     # ---------- Abschnitt 1: Vertragsdaten ----------
 
     def _karte_vertragsdaten(self):
-        r = self._neue_karte(1, "Vertragsdaten", "Worum geht es in dem Vertrag?", spalte=0)
+        r = self._neue_karte(1, "Vertragsdaten", "Worum geht es in dem Vertrag?")
         self.f_nummer = r.add(TextFeld(r, self, "Vertragsnummer", pflicht=True,
                                        platzhalter="z. B. V-2026-001",
                                        hinweis="Vorschlag – kann geändert werden"))
@@ -651,7 +761,7 @@ class VertragFormular:
     # ---------- Abschnitt 2: Vertragspartner ----------
 
     def _karte_partner(self):
-        r = self._neue_karte(2, "Vertragspartner", "Mit wem wird der Vertrag geschlossen?", spalte=1)
+        r = self._neue_karte(2, "Vertragspartner", "Mit wem wird der Vertrag geschlossen?")
         self.f_partner_modus = segmente(r, self, [PARTNER_BESTEHEND, PARTNER_NEU],
                                         command=lambda _w: self._partner_modus_anzeigen())
         r.add(self.f_partner_modus, breit=True)
@@ -692,17 +802,19 @@ class VertragFormular:
         (self.r_bestehend.grid_remove if neu else self.r_bestehend.grid)()
         for feld in (self.f_partner, self.f_firma):
             feld.loesche_fehler()
+        self._karten_anordnen()
 
     def _ansprechpartner_anzeigen(self):
         if self.f_mit_ansprech.get():
             self.r_ansprech.grid()
         else:
             self.r_ansprech.grid_remove()
+        self._karten_anordnen()
 
     # ---------- Abschnitt 3: Laufzeit & Kündigung ----------
 
     def _karte_laufzeit(self):
-        r = self._neue_karte(3, "Laufzeit & Kündigung", "Wann beginnt und endet der Vertrag?", spalte=2)
+        r = self._neue_karte(3, "Laufzeit & Kündigung", "Wann beginnt und endet der Vertrag?")
         self.f_beginn = r.add(TextFeld(r, self, "Beginn", pflicht=True, platzhalter="TT.MM.JJJJ"))
         self.f_ende = r.add(TextFeld(r, self, "Ende", pflicht=True, platzhalter="TT.MM.JJJJ"))
         self.f_unbefristet = ctk.CTkCheckBox(self.f_ende.kopf, text="unbefristet",
@@ -712,9 +824,9 @@ class VertragFormular:
                                              command=self._unbefristet_geaendert)
         self.f_unbefristet.pack(side="right")
 
-        self.f_frist = r.add(TextFeld(r, self, "Kündigungsfrist (Tage)", platzhalter="z. B. 30",
+        self.f_frist = r.add(TextFeld(r, self, "Kündigungsfrist", platzhalter="Tage, z. B. 30",
                                       hinweis="Wie viele Tage vor Vertragsende muss gekündigt werden?"))
-        self.f_monate = r.add(TextFeld(r, self, "Auto-Verlängerung",
+        self.f_monate = r.add(TextFeld(r, self, "Verlängerung",
                                        platzhalter="Monate, z. B. 12"))
         self.f_auto = ctk.CTkSwitch(self.f_monate.kopf, text="", width=36, height=18,
                                     switch_width=30, switch_height=15,
@@ -747,7 +859,7 @@ class VertragFormular:
     # ---------- Abschnitt 4: Kosten ----------
 
     def _karte_kosten(self):
-        r = self._neue_karte(4, "Kosten", "Was kostet der Vertrag?", spalte=2)
+        r = self._neue_karte(4, "Kosten", "Was kostet der Vertrag?")
         self.f_kosten = r.add(TextFeld(r, self, "Betrag (€)", platzhalter="z. B. 1.234,56"))
         self.f_intervall = r.add(AuswahlFeld(r, self, "Zahlungsintervall"))
         self.f_intervall.setze_werte(INTERVALL_ANZEIGE)
@@ -756,8 +868,7 @@ class VertragFormular:
     # ---------- Abschnitt 5: Dokument ----------
 
     def _karte_dokument(self):
-        r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)",
-                             spalte=2)
+        r = self._neue_karte(5, "Dokument", "Optional: den Vertrag als Datei anhängen (z. B. PDF)")
         zeile = ctk.CTkFrame(r, fg_color="transparent")
         knopf = ctk.CTkButton(zeile, text="Datei auswählen …", command=self._datei_waehlen,
                               height=FELD_HOEHE, width=130, corner_radius=7, font=self.schrift_normal,
@@ -1015,6 +1126,7 @@ class VertragFormular:
                     text=f"Bitte {anzahl} markierte{'s' if anzahl == 1 else ''} Feld"
                          f"{'' if anzahl == 1 else 'er'} prüfen.", text_color=FEHLER)
                 self._zeige_feld(self.fehlerfelder[0])
+                self._fenster_anpassen()      # Fehlertexte brauchen etwas Platz
             return
         vertrag, partner_neu, ansprechpartner = ergebnis
 
@@ -1086,6 +1198,7 @@ class VertragFormular:
         self.erfolg.grid()
         self.status.configure(text="Gespeichert. Sie können den nächsten Vertrag erfassen.",
                               text_color=ERFOLG)
+        self._fenster_anpassen()
 
     # ---------- Formular zurücksetzen ----------
 
