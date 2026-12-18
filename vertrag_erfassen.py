@@ -58,16 +58,17 @@ DOKUMENT_ORDNER = Path(__file__).resolve().parent / "dokumente"
 # helle „Milchglas“-Flächen mit hellem Rand, Apple-Systemfarben für Akzente
 # und stark abgerundete Formen (Buttons als Pillen).
 
-HINTERGRUND = ("#e4ebf5", "#0d1016")     # kühles Blau-Grau wie ein iOS-Hintergrund
-KARTE = ("#f7f9fc", "#1b1e25")           # Milchglas-Fläche
-KARTE_RAND = ("#ffffff", "#2f3440")      # heller Glasrand
+HINTERGRUND = ("#c9d8ee", "#0a0d14")     # farbiger „Hintergrundbild“-Ton, auf dem das Glas liegt
+KARTE = ("#f6f9fe", "#1a1e27")           # Milchglas-Fläche
+KARTE_RAND = ("#ffffff", "#3a4150")      # heller Glasrand (Lichtkante)
+GLAS_RAND_BREITE = 2                     # Breite der Lichtkante an Karten und Leisten
 TEXT = ("#1d1d1f", "#f5f5f7")            # Apple-Textfarben
 TEXT_LEISE = ("#6e6e73", "#98989d")
-EINGABE_RAND = ("#d3dbe6", "#3a3f4b")
-EINGABE_HG = ("#edf1f7", "#262a33")      # gefüllte Felder wie in iOS
+EINGABE_RAND = ("#e1e8f2", "#333947")    # kaum sichtbar: Felder wirken wie in iOS randlos
+EINGABE_HG = ("#ebf0f7", "#262b35")      # gefüllte Felder wie in iOS
 PLATZHALTER = ("#a1a1a6", "#636366")
-SEGMENT_HG = ("#e2e8f1", "#2c2c2e")
-SEGMENT_HOVER = ("#d6dde8", "#3a3a3c")
+SEGMENT_HG = ("#e3e9f2", "#2c2c2e")
+SEGMENT_HOVER = ("#d7dfea", "#3a3a3c")
 SEGMENT_AKTIV = ("#ffffff", "#636366")
 AKZENT = ("#007aff", "#0a84ff")          # iOS-Systemblau
 AKZENT_HOVER = ("#0062cc", "#409cff")
@@ -86,7 +87,7 @@ TOOLTIP_TEXT = ("#ffffff", "#1d1d1f")
 
 FELD_HOEHE = 30          # Höhe von Eingabefeldern, Auswahllisten und Umschaltern
 RADIUS_FELD = 10         # Ecken von Eingabefeldern und Umschaltern
-RADIUS_KARTE = 18        # Ecken der Glas-Karten
+RADIUS_KARTE = 22        # Ecken der Glas-Karten
 RADIUS_KNOPF = 18        # Buttons als „Pille“ (halbe Knopfhöhe)
 SCHRIFTART = "Segoe UI"  # Windows-Systemschrift, wirkt ähnlich wie die iOS-Schrift
 KNOPF_HOEHE = 36         # Höhe der Buttons in der Fußzeile
@@ -479,7 +480,7 @@ class Karte(ctk.CTkFrame):
 
     def __init__(self, eltern, app, nummer: int, titel: str, untertitel: str):
         super().__init__(eltern, fg_color=KARTE, corner_radius=RADIUS_KARTE,
-                         border_width=1, border_color=KARTE_RAND)
+                         border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND)
         kopf = ctk.CTkFrame(self, fg_color="transparent")
         kopf.pack(fill="x", padx=14, pady=(10, 6))
         kreis(kopf, str(nummer), AKZENT, app.schrift_klein_fett).pack(side="left")
@@ -689,10 +690,11 @@ class VertragFormular:
     # ---------- Kopf- und Fußzeile ----------
 
     def _baue_kopfzeile(self):
-        kopf = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
-        kopf.pack(fill="x")
+        # Kein weißer Balken: der Titel steht wie in iOS direkt auf dem Hintergrund
+        kopf = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        kopf.pack(fill="x", padx=8, pady=(6, 0))
         ctk.CTkLabel(kopf, text=self.FENSTERTITEL, font=self.schrift_titel,
-                     text_color=TEXT, anchor="w").pack(side="left", padx=(20, 14), pady=10)
+                     text_color=TEXT, anchor="w").pack(side="left", padx=(12, 14), pady=6)
         ctk.CTkLabel(kopf, text="*", font=self.schrift_feld, text_color=FEHLER).pack(side="left")
         ctk.CTkLabel(kopf, text=" Pflichtfeld   ⓘ Hinweis   Strg+S Speichern",
                      font=self.schrift_klein, text_color=TEXT_LEISE).pack(side="left")
@@ -704,17 +706,19 @@ class VertragFormular:
             self.dunkel.pack(side="right", padx=20)
 
     def _baue_fusszeile(self):
-        fuss = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=0)
-        fuss.pack(side="bottom", fill="x")
+        # Schwebende, abgerundete Glasleiste wie die Leisten in iOS 26
+        fuss = ctk.CTkFrame(self, fg_color=KARTE, corner_radius=28,
+                            border_width=GLAS_RAND_BREITE, border_color=KARTE_RAND)
+        fuss.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
         self.status = ctk.CTkLabel(fuss, text="", font=self.schrift_normal, anchor="w")
         self.status.pack(side="left", padx=20, fill="x", expand=True)
         ctk.CTkButton(fuss, text=self.SPEICHERN_TEXT, command=self.speichern, height=KNOPF_HOEHE,
                       width=170, corner_radius=RADIUS_KNOPF, font=self.schrift_feld, fg_color=AKZENT,
-                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 20), pady=10)
+                      hover_color=AKZENT_HOVER).pack(side="right", padx=(8, 10), pady=8)
         ctk.CTkButton(fuss, text="Zurücksetzen", command=self.zuruecksetzen, height=KNOPF_HOEHE,
                       width=120, corner_radius=RADIUS_KNOPF, font=self.schrift_feld, fg_color="transparent",
                       border_width=1, border_color=EINGABE_RAND, text_color=TEXT,
-                      hover_color=KARTE_RAND).pack(side="right", pady=10)
+                      hover_color=SEGMENT_HG).pack(side="right", pady=8)
 
     def _baue_erfolgsmeldung(self):
         self.erfolg = ctk.CTkFrame(self.inhalt, fg_color=ERFOLG_HG, corner_radius=14,
