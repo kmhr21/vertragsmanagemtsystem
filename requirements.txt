@@ -1,2 +1,4 @@
 customtkinter
+mysql-connector-python
+# nur fuer PostgreSQL (DB_TYPE = "postgres") und fuer umzug_postgres_nach_mysql.py
 psycopg[binary]

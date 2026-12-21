@@ -17,8 +17,8 @@ Aufbau (wie im Klassendiagramm, vorerst alles in einer Datei):
     Hauptfenster         -> Fenster mit den Reitern
 
 Benoetigt:
-    PostgreSQL: pip install "psycopg[binary]"
-    MySQL:      pip install mysql-connector-python
+    MySQL (Standard):  pip install mysql-connector-python
+    PostgreSQL:        pip install "psycopg[binary]"   (nur wenn DB_TYPE = "postgres")
 Tkinter ist bei Python unter Windows bereits dabei.
 """
 
@@ -37,16 +37,16 @@ from tkinter import ttk, messagebox
 # KONFIGURATION - hier anpassen
 # =====================================================
 
-DB_TYPE = "postgres"       # "mysql" oder "postgres"
+DB_TYPE = "mysql"          # "mysql" (MySQL Workbench) oder "postgres" (pgAdmin)
 
 ABTEILUNGEN_AKTIV = True   # departments feature on/off
 
 DB_CONFIG = {
     "host": "localhost",
-    "port": 5432,          # MySQL: 3306, PostgreSQL: 5432
-    "user": "postgres",    # spaeter: eigener Benutzer mit weniger Rechten (z. B. vm_app)
-    "password": "root",
-    "database": "vertragsverwaltung",   # Name deiner Datenbank in pgAdmin
+    "port": 3306,          # MySQL: 3306, PostgreSQL: 5432
+    "user": "root",        # spaeter: eigener Benutzer mit weniger Rechten (vm_app, siehe 02_app_benutzer_mysql.sql)
+    "password": "root",    # das root-Passwort aus der MySQL-Installation
+    "database": "vertragsverwaltung",   # wird von 01_schema_mysql.sql angelegt
 }
 
 if DB_TYPE == "mysql":
@@ -120,9 +120,13 @@ class Datenbankverbindung:
     def verbinden(self):
         c = self.__config
         if self.__db_type == "mysql":
+            # utf8mb4: Umlaute und alle anderen Zeichen kommen richtig an.
+            # autocommit=False: Aenderungen werden erst mit commit() gespeichert,
+            # damit transaktion() "alles oder nichts" garantieren kann.
             self.__verbindung = dbapi.connect(
                 host=c["host"], port=c["port"], user=c["user"],
-                password=c["password"], database=c["database"])
+                password=c["password"], database=c["database"],
+                charset="utf8mb4", collation="utf8mb4_unicode_ci", autocommit=False)
         else:
             self.__verbindung = dbapi.connect(
                 host=c["host"], port=c["port"], user=c["user"],
