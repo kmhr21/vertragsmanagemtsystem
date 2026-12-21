@@ -2,25 +2,10 @@
 Umzug der Daten von PostgreSQL nach MySQL (einmalig ausführen)
 
 Kopiert alle Zeilen aller Tabellen aus der PostgreSQL-Datenbank in die
-MySQL-Datenbank. Die IDs bleiben gleich, damit alle Fremdschlüssel
-(z. B. vertrag.id_vertragspartner) weiter stimmen.
+MySQL-Datenbank. Die IDs bleiben gleich, damit alle Fremdschlüssel weiter stimmen.
 
-Voraussetzungen:
-    1. In MySQL Workbench 01_schema_mysql.sql ausgeführt (leere Tabellen).
-    2. PostgreSQL läuft noch und enthält die alten Daten.
-    3. pip install mysql-connector-python "psycopg[binary]"
-    4. Zugangsdaten unten (POSTGRES_CONFIG) und in vertragsverwaltung_gui.py
-       (DB_CONFIG, jetzt für MySQL) stimmen.
-
-Ausführen:
-    python umzug_postgres_nach_mysql.py
-
-Sicherheit:
-    * Bricht ab, wenn in MySQL schon Daten stehen (keine doppelten Zeilen).
-    * Alles läuft in EINER Transaktion: Bei einem Fehler wird in MySQL
-      nichts übernommen.
-    * PostgreSQL wird nur gelesen, dort ändert sich nichts.
 """
+
 
 import sys
 
